@@ -50,10 +50,11 @@ export interface RoomSettings {
   revealRoleOnDeath: boolean;
   enableAfterlife: boolean;
   customDeck: RoleId[] | null;
-  // Mod / Sandbox testing options (Host only)
+  // Mod / Sandbox testing options (Host only — redacted from non-host clients!)
   modMode: boolean;
   hostForcedRole: RoleId | null;
   modPeekAllRoles: boolean;
+  modPlayerRoles: Record<string, RoleId>;
 }
 
 export interface Player {

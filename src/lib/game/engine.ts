@@ -49,6 +49,7 @@ const DEFAULT_SETTINGS: RoomSettings = {
   modMode: false,
   hostForcedRole: null,
   modPeekAllRoles: false,
+  modPlayerRoles: {},
 };
 
 interface InternalRoom {
@@ -276,12 +277,22 @@ export class GameManager {
     const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
     const { leftId, rightId } = this.getNeighborIds(room, self.id);
 
+    const clientSettings: RoomSettings = self.isHost
+      ? room.settings
+      : {
+          ...room.settings,
+          modMode: false,
+          hostForcedRole: null,
+          modPeekAllRoles: false,
+          modPlayerRoles: {},
+        };
+
     return {
       roomCode: room.roomCode,
       phase: room.phase,
       dayNumber: room.dayNumber,
       phaseEndsAt: room.phaseEndsAt,
-      settings: room.settings,
+      settings: clientSettings,
       selfId: self.id,
       selfRole: self.role,
       selfAlive: self.alive,
@@ -513,6 +524,7 @@ export class GameManager {
     if (removed.isHost) {
       remainingHumans[0].isHost = true;
     }
+    delete room.settings.modPlayerRoles[removed.id];
 
     this.addSystemMessage(room, `${removed.name} left the barrio.`);
     this.broadcast(room);
@@ -573,7 +585,10 @@ export class GameManager {
 
     if (idx < 0) return { ok: false, error: "No AI bot to remove." };
     const realIdx = botId ? idx : room.players.length - 1 - idx;
-    room.players.splice(realIdx, 1);
+    const [removedBot] = room.players.splice(realIdx, 1);
+    if (removedBot) {
+      delete room.settings.modPlayerRoles[removedBot.id];
+    }
     this.broadcast(room);
     return { ok: true };
   }
@@ -629,6 +644,19 @@ export class GameManager {
 
     const nextModMode = partial.modMode ?? room.settings.modMode;
 
+    let nextModPlayerRoles: Record<string, RoleId> = nextModMode
+      ? { ...room.settings.modPlayerRoles }
+      : {};
+    if (nextModMode && "modPlayerRoles" in partial && partial.modPlayerRoles) {
+      const validPlayerIds = new Set(room.players.map((p) => p.id));
+      nextModPlayerRoles = {};
+      for (const [pid, r] of Object.entries(partial.modPlayerRoles)) {
+        if (validPlayerIds.has(pid) && r in ROLES) {
+          nextModPlayerRoles[pid] = r;
+        }
+      }
+    }
+
     room.settings = {
       ...room.settings,
       ...partial,
@@ -637,6 +665,7 @@ export class GameManager {
       modPeekAllRoles: nextModMode
         ? (partial.modPeekAllRoles ?? room.settings.modPeekAllRoles)
         : false,
+      modPlayerRoles: nextModPlayerRoles,
       customDeck: nextCustomDeck,
       nightDurationSec: Math.max(
         15,
@@ -751,33 +780,42 @@ export class GameManager {
       room.settings.customDeck.length === room.players.length
         ? [...room.settings.customDeck]
         : buildRoleDeck(room.players.length);
-    const deck = shuffle(sourceDeck);
 
-    // Mod / Test Mode: guarantee the Host gets their selected test character!
-    if (room.settings.modMode && room.settings.hostForcedRole) {
-      const forced = room.settings.hostForcedRole;
-      const hostIdx = room.players.findIndex((p) => p.isHost);
-      if (hostIdx >= 0) {
-        const existingIdx = deck.indexOf(forced);
-        if (existingIdx >= 0) {
-          [deck[hostIdx], deck[existingIdx]] = [deck[existingIdx], deck[hostIdx]];
-        } else {
-          // Swap forced role into host slot while keeping at least 1 hunting monster in deck
-          const desiredIsMonster = isMonsterRole(forced);
-          const swapIdx = deck.findIndex((r, i) => {
-            if (i === hostIdx) return false;
-            if (desiredIsMonster) return isMonsterRole(r);
-            return !isMonsterRole(r);
-          });
-          if (swapIdx >= 0) {
-            deck[swapIdx] = forced;
-            [deck[hostIdx], deck[swapIdx]] = [deck[swapIdx], deck[hostIdx]];
-          } else {
-            deck[hostIdx] = forced;
-          }
+    // Mod / Test Mode: apply secret per-player assignments (and/or hostForcedRole)!
+    const assignedRoles = new Map<string, RoleId>();
+    if (room.settings.modMode) {
+      for (const [pid, r] of Object.entries(room.settings.modPlayerRoles)) {
+        if (room.players.some((p) => p.id === pid) && r in ROLES) {
+          assignedRoles.set(pid, r);
+        }
+      }
+      if (room.settings.hostForcedRole) {
+        const host = room.players.find((p) => p.isHost);
+        if (host && !assignedRoles.has(host.id)) {
+          assignedRoles.set(host.id, room.settings.hostForcedRole);
         }
       }
     }
+
+    // Build remaining deck after reserving assigned roles
+    const remainingDeck = [...sourceDeck];
+    for (const forced of assignedRoles.values()) {
+      const exactIdx = remainingDeck.indexOf(forced);
+      if (exactIdx >= 0) {
+        remainingDeck.splice(exactIdx, 1);
+      } else {
+        const wantMonster = isMonsterRole(forced);
+        const factionIdx = remainingDeck.findIndex(
+          (r) => isMonsterRole(r) === wantMonster
+        );
+        if (factionIdx >= 0) {
+          remainingDeck.splice(factionIdx, 1);
+        } else if (remainingDeck.length > 0) {
+          remainingDeck.pop();
+        }
+      }
+    }
+    const shuffledRemaining = shuffle(remainingDeck);
 
     room.dayNumber = 0;
     room.winner = null;
@@ -793,8 +831,9 @@ export class GameManager {
     room.privateNotes.clear();
     room.botMemories.clear();
 
-    room.players.forEach((p, i) => {
-      p.role = deck[i];
+    let remCursor = 0;
+    room.players.forEach((p) => {
+      p.role = assignedRoles.get(p.id) ?? shuffledRemaining[remCursor++] ?? "taumbayan";
       p.alive = true;
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
