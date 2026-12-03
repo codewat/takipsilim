@@ -92,7 +92,6 @@ export function GameBoard({
   const [showMyCard, setShowMyCard] = useState(false);
   const [chatTab, setChatTab] = useState<"public" | "monsters">("public");
   const [chatInput, setChatInput] = useState("");
-  const [witchChoice, setWitchChoice] = useState<"lunas" | "kulam">("lunas");
   const [angelSkill, setAngelSkill] = useState<
     "angel_shield" | "angel_ward" | "angel_omen"
   >("angel_shield");
@@ -214,16 +213,13 @@ export function GameBoard({
         onNightAction({ actionType: "block", targetId });
         break;
       case "babaylan":
-        onNightAction({ actionType: "inspect", targetId });
+        onNightAction({ actionType: "purify", targetId });
         break;
       case "albularyo":
         onNightAction({ actionType: "protect", targetId });
         break;
-      case "marites":
-        onNightAction({ actionType: "watch", targetId });
-        break;
       case "mangkukulam":
-        onNightAction({ actionType: witchChoice, targetId });
+        onNightAction({ actionType: "convert", targetId });
         break;
       default:
         break;
@@ -997,33 +993,19 @@ export function GameBoard({
                     )}
                   </div>
 
-                  {/* Mangkukulam Potion Mode Switcher */}
+                  {/* Mangkukulam Status & Skip */}
                   {state.selfRole === "mangkukulam" && (
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={state.selfLunasUsed}
-                        onClick={() => setWitchChoice("lunas")}
-                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-40 ${
-                          witchChoice === "lunas"
-                            ? "border-emerald-400 bg-emerald-500/25 text-emerald-100"
-                            : "border-white/10 bg-white/5 text-slate-300"
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                          state.selfKulamUsed
+                            ? "border-white/10 bg-white/5 text-slate-400"
+                            : "border-purple-400 bg-purple-500/25 text-purple-100"
                         }`}
                       >
-                        Lunas (Shield) {state.selfLunasUsed ? "• USED" : "• 1 Left"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={state.selfKulamUsed}
-                        onClick={() => setWitchChoice("kulam")}
-                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-40 ${
-                          witchChoice === "kulam"
-                            ? "border-purple-400 bg-purple-500/25 text-purple-100"
-                            : "border-white/10 bg-white/5 text-slate-300"
-                        }`}
-                      >
-                        Kulam (Curse) {state.selfKulamUsed ? "• USED" : "• 1 Left"}
-                      </button>
+                        Kulam: Turn into Enkanto{" "}
+                        {state.selfKulamUsed ? "• USED" : "• 1 Left"}
+                      </span>
                       <button
                         type="button"
                         onClick={() =>
@@ -1035,23 +1017,136 @@ export function GameBoard({
                             : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                         }`}
                       >
-                        Save Potions (Skip Night)
+                        {state.selfKulamUsed
+                          ? "Rest Tonight (Skip)"
+                          : "Save Curse (Skip Night)"}
                       </button>
                     </div>
                   )}
 
-                  {/* Target Grid for Night-Active Roles */}
-                  {selfRoleDef.hasNightAction ? (
+                  {/* Babaylan Status & Skip */}
+                  {state.selfRole === "babaylan" && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                          state.selfBabaylanPurifiedSomeone ||
+                          state.selfBabaylanAttemptsLeft <= 0
+                            ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
+                            : "border-mystic-400 bg-mystic-500/20 text-emerald-100"
+                        }`}
+                      >
+                        {state.selfBabaylanPurifiedSomeone
+                          ? "Sacred Purification • ENKANTO CLEANSED ✓"
+                          : `Sacred Purification • ${state.selfBabaylanAttemptsLeft} Attempt${state.selfBabaylanAttemptsLeft === 1 ? "" : "s"} Left`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNightAction({ actionType: "skip", targetId: null })
+                        }
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                          state.selfNightActionType === "skip"
+                            ? "border-lantern-400 bg-lantern-400/20 text-lantern-200"
+                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        {state.selfBabaylanPurifiedSomeone ||
+                        state.selfBabaylanAttemptsLeft <= 0
+                          ? "Rest Tonight (Skip)"
+                          : "Save Ritual (Skip Night)"}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Marites Side-Neighbor Seer (Left OR Right, 1 side per night, 2 nights max) */}
+                  {state.selfRole === "marites" ? (
+                    <div className="mt-4 space-y-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {(
+                          [
+                            {
+                              side: "left" as const,
+                              actionType: "peek_left" as const,
+                              used: state.selfMaritesLeftUsed,
+                              neighborId: state.selfLeftNeighborId,
+                              label: "Peek Left Neighbor",
+                            },
+                            {
+                              side: "right" as const,
+                              actionType: "peek_right" as const,
+                              used: state.selfMaritesRightUsed,
+                              neighborId: state.selfRightNeighborId,
+                              label: "Peek Right Neighbor",
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const neighbor = state.players.find(
+                            (p) => p.id === opt.neighborId
+                          );
+                          const selected =
+                            state.selfNightActionType === opt.actionType;
+                          const disabled = opt.used || !neighbor;
+                          return (
+                            <button
+                              key={opt.side}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() =>
+                                onNightAction({
+                                  actionType: opt.actionType,
+                                  targetId: opt.neighborId,
+                                })
+                              }
+                              className={`flex flex-col items-start rounded-xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                                selected
+                                  ? "border-lantern-400 bg-lantern-400/20 ring-1 ring-lantern-400"
+                                  : "border-white/15 bg-twilight-950/75 hover:border-mystic-400/60 hover:bg-mystic-500/15"
+                              }`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-lantern-400">
+                                  {opt.label}
+                                </span>
+                                {selected && (
+                                  <Check className="h-4 w-4 text-lantern-300" />
+                                )}
+                              </div>
+                              <p className="mt-1 font-display text-base font-bold text-white">
+                                {neighbor ? neighbor.name : "No Neighbor"}
+                              </p>
+                              <span className="mt-1 text-[11px] text-slate-400">
+                                {opt.used
+                                  ? "Side already checked ✓"
+                                  : "Reveals their exact card at Dawn"}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNightAction({ actionType: "skip", targetId: null })
+                        }
+                        className={`rounded-xl border px-4 py-2 text-xs font-bold transition ${
+                          state.selfNightActionType === "skip"
+                            ? "border-lantern-400 bg-lantern-400/20 text-lantern-200"
+                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        {state.selfMaritesLeftUsed && state.selfMaritesRightUsed
+                          ? "Both Sides Checked — Rest for Dawn"
+                          : "Save Binoculars (Skip Night)"}
+                      </button>
+                    </div>
+                  ) : selfRoleDef.hasNightAction ? (
                     <div className="mt-4">
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                         {alivePlayers
                           .filter((p) => {
-                            // Albularyo & Mangkukulam Lunas can target self; everyone else targets others
-                            if (
-                              state.selfRole === "albularyo" ||
-                              (state.selfRole === "mangkukulam" &&
-                                witchChoice === "lunas")
-                            ) {
+                            // Albularyo can target self; everyone else targets others
+                            if (state.selfRole === "albularyo") {
                               return true;
                             }
                             if (
@@ -1069,6 +1164,13 @@ export function GameBoard({
                               state.selfRole === "albularyo" &&
                               state.currentEvent !== "full_moon" &&
                               state.selfLastProtectedId === p.id;
+                            const witchOut =
+                              state.selfRole === "mangkukulam" &&
+                              state.selfKulamUsed;
+                            const babaylanOut =
+                              state.selfRole === "babaylan" &&
+                              (state.selfBabaylanPurifiedSomeone ||
+                                state.selfBabaylanAttemptsLeft <= 0);
                             const monsterVoters = monsterVoteCounts[p.id] ?? [];
 
                             return (
@@ -1076,10 +1178,7 @@ export function GameBoard({
                                 key={p.id}
                                 type="button"
                                 disabled={
-                                  blockedRepeat ||
-                                  (state.selfRole === "mangkukulam" &&
-                                    ((witchChoice === "lunas" && state.selfLunasUsed) ||
-                                      (witchChoice === "kulam" && state.selfKulamUsed)))
+                                  blockedRepeat || witchOut || babaylanOut
                                 }
                                 onClick={() => handleSelectNightTarget(p.id)}
                                 className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${

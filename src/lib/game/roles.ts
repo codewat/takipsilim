@@ -22,14 +22,14 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   tiktik: {
     id: "tiktik",
     name: "Tiktik",
-    title: "The Rooftop Deceiver",
+    title: "The Rooftop Stalker",
     faction: "monsters",
     factionLabel: "Kampon ng Dilim",
     image: "/cards/tiktik.jpg",
     shortDesc:
-      "Cunning monster spy. Hunts alongside the Manananggal, but masks their dark aura to fool the Babaylan.",
+      "Cunning nocturnal Enkanto that hunts alongside the Manananggal—and the monstrous form villagers turn into when cursed by the Mangkukulam!",
     nightActionDesc:
-      "Vote on tonight's victim with the monsters. If the Babaylan inspects you, your aura reads Innocent!",
+      "Vote on tonight's victim with Kampon ng Dilim in Monster Whisper. Watch out for the Babaylan's purification ritual!",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside your fellow monsters.",
     comedyFlavor:
@@ -58,20 +58,20 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   babaylan: {
     id: "babaylan",
     name: "Babaylan",
-    title: "The Tawas Seer",
+    title: "The Enkanto Purifier",
     faction: "barrio",
     factionLabel: "Taumbayan (Barrio)",
     image: "/cards/babaylan.jpg",
     shortDesc:
-      "Mystical barrio spirit medium who melts candle wax at midnight to reveal who carries a monstrous aura.",
+      "Mystical barrio spirit medium whose sacred Tawas purification can cleanse an Enkanto back into an ordinary human villager!",
     nightActionDesc:
-      "Perform the Tawas ritual on 1 player to learn whether they are Kampon ng Dilim or Barrio (beware the sneaky Tiktik!).",
+      "Target 1 living player to purify (up to 2 attempts, 1 cleanse max). If they are an Enkanto (Manananggal, Tiktik, or Sigbin), they are purified into a Taumbayan Villager!",
     winCondition:
-      "Eliminate all Kampon ng Dilim monsters hiding in the barrio.",
+      "Eliminate or purify all Kampon ng Dilim monsters hiding in the barrio.",
     comedyFlavor:
-      "The molten wax never lies—unless the Tiktik bought bootleg holy water again.",
+      "One splash of sacred smoke and boom—suddenly the Manananggal is paying barangay dues again.",
     hasNightAction: true,
-    nightActionLabel: "Perform Tawas",
+    nightActionLabel: "Purify Enkanto",
   },
   albularyo: {
     id: "albularyo",
@@ -94,20 +94,20 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   marites: {
     id: "marites",
     name: "Marites",
-    title: "The Midnight Lookout",
+    title: "The Side-Neighbor Seer",
     faction: "barrio",
     factionLabel: "Taumbayan (Barrio)",
     image: "/cards/marites.jpg",
     shortDesc:
-      "Armed with vintage binoculars behind a capiz window, you catch everyone sneaking onto a neighbor's porch at 2 AM.",
+      "Armed with vintage binoculars behind a capiz window, you can secretly peek at the exact card of your Left or Right neighbor!",
     nightActionDesc:
-      "Stake out 1 player's house tonight and receive a list of everyone who visited them (friend or foe!).",
+      "Choose 1 side per night—Left Neighbor OR Right Neighbor—to reveal their exact creature card. Each side can only be checked once (2 nights max)!",
     winCondition:
       "Eliminate all Kampon ng Dilim monsters hiding in the barrio.",
     comedyFlavor:
-      "Faster than fiber Wi-Fi, sharper than CCTV. Nothing happens in this barangay without Marites knowing.",
+      "Can't see across the whole barangay, but nobody sitting next to Marites keeps a secret for long.",
     hasNightAction: true,
-    nightActionLabel: "Spy on House",
+    nightActionLabel: "Peek Neighbor's Card",
   },
   tanod: {
     id: "tanod",
@@ -163,20 +163,20 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   mangkukulam: {
     id: "mangkukulam",
     name: "Mangkukulam",
-    title: "The Wildcard Witch",
+    title: "The Enkanto Corrupter",
     faction: "neutral",
-    factionLabel: "Mga Ligaw (Neutral)",
+    factionLabel: "Mga Ligaw (Dark Ally)",
     image: "/cards/mangkukulam.jpg",
     shortDesc:
-      "Enigmatic barrio witch holding one Lunas (healing elixir) and one Kulam (deadly curse) for the entire match.",
+      "Enigmatic dark barrio witch who can cast a forbidden Kulam curse to transform a living villager into an Enkanto!",
     nightActionDesc:
-      "Once per game each: brew Lunas to shield 1 player from death, OR cast Kulam to secretly curse 1 player. (Wins with the Barrio if alive or if monsters fall!)",
+      "Once per game, cast Kulam on 1 living villager to turn them into an Enkanto (Tiktik) who joins Kampon ng Dilim! (If you pick someone who is already an Enkanto, your curse isn't wasted.)",
     winCondition:
-      "Survive to see the Barrio triumph—or play kingmaker with your two one-time potions!",
+      "Help Kampon ng Dilim take over the barrio—you win alongside the Enkanto!",
     comedyFlavor:
-      "Neighbors are always extra polite to you, just in case their stomach starts hurting tomorrow.",
+      "Neighbors are always extra polite to you, just in case they wake up with bat wings tomorrow.",
     hasNightAction: true,
-    nightActionLabel: "Brew Potion",
+    nightActionLabel: "Turn into Enkanto",
   },
 };
 

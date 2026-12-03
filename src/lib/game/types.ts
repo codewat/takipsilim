@@ -71,6 +71,10 @@ export interface Player {
   lastProtectedId?: string | null;
   lunasUsed?: boolean;
   kulamUsed?: boolean;
+  maritesLeftUsed?: boolean;
+  maritesRightUsed?: boolean;
+  babaylanAttemptsLeft?: number;
+  babaylanPurifiedSomeone?: boolean;
   eliminatedOnDay?: number;
   eliminatedBy?: string;
   // Afterlife state (once eliminated)
@@ -117,11 +121,11 @@ export interface NightActionPayload {
   actionType:
     | "kill"
     | "block"
-    | "inspect"
     | "protect"
-    | "watch"
-    | "lunas"
-    | "kulam"
+    | "peek_left"
+    | "peek_right"
+    | "purify"
+    | "convert"
     | "angel_shield"
     | "angel_ward"
     | "angel_omen"
@@ -172,6 +176,12 @@ export interface ClientGameState {
   selfLadyFogUsed: boolean;
   selfLunasUsed: boolean;
   selfKulamUsed: boolean;
+  selfMaritesLeftUsed: boolean;
+  selfMaritesRightUsed: boolean;
+  selfLeftNeighborId: string | null;
+  selfRightNeighborId: string | null;
+  selfBabaylanAttemptsLeft: number;
+  selfBabaylanPurifiedSomeone: boolean;
   selfLastProtectedId: string | null;
   selfNightSubmitted: boolean;
   selfNightTargetId: string | null;

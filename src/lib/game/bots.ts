@@ -25,12 +25,14 @@ export interface BotMemory {
   suspicion: Record<string, number>; // playerId -> suspicion score (-100 to +100)
   knownMonsters: Set<string>;
   knownBarrio: Set<string>;
-  maritesSightings: Array<{
+  maritesPeeks: Array<{
     night: number;
-    watchedId: string;
-    watchedName: string;
-    visitors: Array<{ id: string; name: string }>;
+    side: "left" | "right";
+    targetId: string;
+    targetName: string;
+    role: RoleId;
   }>;
+  babaylanPurifiedTarget: string | null;
   albularyoSavedLastNight: string | null;
   spokenThisDay: number;
 }
@@ -40,7 +42,8 @@ export function createBotMemory(): BotMemory {
     suspicion: {},
     knownMonsters: new Set<string>(),
     knownBarrio: new Set<string>(),
-    maritesSightings: [],
+    maritesPeeks: [],
+    babaylanPurifiedTarget: null,
     albularyoSavedLastNight: null,
     spokenThisDay: 0,
   };
@@ -97,16 +100,21 @@ export function pickBotNightAction(
     }
 
     case "babaylan": {
-      const unverified = aliveOthers.filter(
-        (p) => !mem.knownBarrio.has(p.id) && !mem.knownMonsters.has(p.id)
-      );
+      const attempts = bot.babaylanAttemptsLeft ?? 0;
+      if (attempts <= 0 || bot.babaylanPurifiedSomeone) {
+        return { actionType: "skip", targetId: null };
+      }
+      // On Night 1 with no clues, 50% chance to save ritual for Night 2
+      if (dayNumber === 1 && Math.random() < 0.45) {
+        return { actionType: "skip", targetId: null };
+      }
+      const unverified = aliveOthers.filter((p) => !mem.knownBarrio.has(p.id));
       const pool = unverified.length > 0 ? unverified : aliveOthers;
-      // Slightly favor checking most suspicious unverified player
       const sorted = [...pool].sort(
         (a, b) => (mem.suspicion[b.id] ?? 0) - (mem.suspicion[a.id] ?? 0)
       );
-      const pick = Math.random() < 0.65 ? sorted[0] : pickRandom(pool);
-      return { actionType: "inspect", targetId: pick.id };
+      const pick = Math.random() < 0.75 ? sorted[0] : pickRandom(pool);
+      return { actionType: "purify", targetId: pick.id };
     }
 
     case "albularyo": {
@@ -127,21 +135,28 @@ export function pickBotNightAction(
     }
 
     case "marites": {
-      const target = pickRandom(aliveOthers);
-      return { actionType: "watch", targetId: target.id };
+      if (!bot.maritesLeftUsed && !bot.maritesRightUsed) {
+        return {
+          actionType: Math.random() < 0.5 ? "peek_left" : "peek_right",
+          targetId: null,
+        };
+      }
+      if (!bot.maritesLeftUsed) {
+        return { actionType: "peek_left", targetId: null };
+      }
+      if (!bot.maritesRightUsed) {
+        return { actionType: "peek_right", targetId: null };
+      }
+      return { actionType: "skip", targetId: null };
     }
 
     case "mangkukulam": {
-      // Save potion early or curse a very suspicious player on night 2+
-      if (!bot.kulamUsed && dayNumber >= 2) {
-        const suspects = aliveOthers.filter((p) => (mem.suspicion[p.id] ?? 0) >= 25);
-        if (suspects.length > 0 && Math.random() < 0.6) {
-          return { actionType: "kulam", targetId: suspects[0].id };
+      if (!bot.kulamUsed && aliveOthers.length > 0) {
+        // Convert someone on Night 1 or Night 2
+        if (dayNumber >= 2 || Math.random() < 0.65) {
+          const target = pickRandom(aliveOthers);
+          return { actionType: "convert", targetId: target.id };
         }
-      }
-      if (!bot.lunasUsed && Math.random() < 0.45) {
-        const target = Math.random() < 0.4 ? bot : pickRandom(aliveOthers);
-        return { actionType: "lunas", targetId: target.id };
       }
       return { actionType: "skip", targetId: null };
     }
@@ -160,8 +175,8 @@ export function pickBotDayVote(
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
   if (aliveOthers.length === 0) return "SKIP";
 
-  // Monsters vote for non-monsters (preferring whoever is drawing heat)
-  if (isMonsterRole(bot.role)) {
+  // Monsters & Mangkukulam vote for non-monsters (preferring whoever is drawing heat)
+  if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
     const nonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
     if (nonMonsters.length === 0) return "SKIP";
     const sorted = [...nonMonsters].sort(
@@ -227,56 +242,48 @@ export function generateBotDayLine(
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
   if (aliveOthers.length === 0) return null;
 
-  // 1. Babaylan with a confirmed monster!
-  if (bot.role === "babaylan") {
-    const caught = aliveOthers.find((p) => mem.knownMonsters.has(p.id));
-    if (caught) {
-      const lines = [
-        `LISTEN UP BARRIO! I performed Tawas on ${caught.name} last night and the wax melted into giant bat wings. ${caught.name} is Kampon ng Dilim!`,
-        `I'm the Babaylan—no joke! My Tawas bowl literally hissed when I checked ${caught.name}. Vote ${caught.name} out right now!`,
-        `Don't trust ${caught.name}! My midnight ritual revealed a dark monster aura all over them!`,
-      ];
-      return { text: pickRandom(lines), accusedId: caught.id };
+  // 1. Marites (Side-Neighbor Seer) with hot card peek intel!
+  if (bot.role === "marites" && mem.maritesPeeks.length > 0) {
+    const caughtPeek = mem.maritesPeeks.find(
+      (pk) =>
+        (isMonsterRole(pk.role) || pk.role === "mangkukulam") &&
+        aliveOthers.some((p) => p.id === pk.targetId)
+    );
+    if (caughtPeek) {
+      return {
+        text: `HOLD MY BINOCULARS! I peeked over the fence to my ${caughtPeek.side} and literally saw ${caughtPeek.targetName}'s card—they're a ${caughtPeek.role.toUpperCase()}! Vote ${caughtPeek.targetName} out!`,
+        accusedId: caughtPeek.targetId,
+      };
     }
-    const cleared = aliveOthers.find((p) => mem.knownBarrio.has(p.id));
-    if (cleared && Math.random() < 0.45) {
-      const lines = [
-        `For what it's worth, I have a very strong feeling ${cleared.name} is clean. Let's look elsewhere.`,
-        `My gut (and definitely not a secret candle ritual) tells me ${cleared.name} is safe today.`,
-      ];
-      return { text: pickRandom(lines), clearedId: cleared.id };
+    const latest = mem.maritesPeeks[mem.maritesPeeks.length - 1];
+    if (
+      latest.night === dayNumber &&
+      aliveOthers.some((p) => p.id === latest.targetId)
+    ) {
+      return {
+        text: `Barrio chismis update: I peeked at my ${latest.side} neighbor ${latest.targetName} last night—they're clean! Look at the other side of the circle!`,
+        clearedId: latest.targetId,
+      };
     }
   }
 
-  // 2. Marites with piping hot chismis about someone who died last night!
-  if (bot.role === "marites" && mem.maritesSightings.length > 0) {
-    const latest = mem.maritesSightings[mem.maritesSightings.length - 1];
-    if (latest.night === dayNumber) {
-      const victimDied = recentDeaths.some((d) => d.playerId === latest.watchedId);
-      const aliveVisitors = latest.visitors.filter((v) =>
-        aliveOthers.some((p) => p.id === v.id)
-      );
-      if (victimDied && aliveVisitors.length > 0) {
-        const suspect = aliveVisitors[0];
+  // 2. Babaylan (Enkanto Purifier) sharing purification results!
+  if (bot.role === "babaylan") {
+    if (mem.babaylanPurifiedTarget) {
+      const purified = players.find((p) => p.id === mem.babaylanPurifiedTarget);
+      if (purified && purified.alive) {
         return {
-          text: `HOLD MY BINOCULARS! I was watching ${latest.watchedName}'s house at 2 AM and saw ${aliveVisitors
-            .map((v) => v.name)
-            .join(" and ")} sneaking around right before the attack! Explain yourself, ${suspect.name}!`,
-          accusedId: suspect.id,
+          text: `MIRACLE IN THE BARRIO! I performed Sacred Purification on ${purified.name} last night and cleansed their Enkanto curse! ${purified.name} is now a human Taumbayan—don't vote them out!`,
+          clearedId: purified.id,
         };
       }
-      if (aliveVisitors.length > 0 && Math.random() < 0.6) {
-        return {
-          text: `Barrio chismis update: I definitely saw ${aliveVisitors
-            .map((v) => v.name)
-            .join(", ")} visiting ${latest.watchedName}'s house last night. Care to share why?`,
-        };
-      }
-      if (aliveVisitors.length === 0 && Math.random() < 0.5) {
-        return {
-          text: `I stared at ${latest.watchedName}'s porch all night and not a single soul visited. Just a stray cat.`,
-        };
-      }
+    }
+    const cleared = aliveOthers.find((p) => mem.knownBarrio.has(p.id));
+    if (cleared && Math.random() < 0.5) {
+      return {
+        text: `I tried purifying ${cleared.name} last night and the sacred smoke stayed pure white—${cleared.name} is already human!`,
+        clearedId: cleared.id,
+      };
     }
   }
 
@@ -301,8 +308,8 @@ export function generateBotDayLine(
     return { text: pickRandom(baitLines) };
   }
 
-  // 5. Monster bluffing & framing a villager
-  if (isMonsterRole(bot.role)) {
+  // 5. Monster or Mangkukulam bluffing & framing a villager
+  if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
     const targets = aliveOthers.filter((p) => !isMonsterRole(p.role));
     const target = targets.length > 0 ? pickRandom(targets) : pickRandom(aliveOthers);
     const bluffs = [

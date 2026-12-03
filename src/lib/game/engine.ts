@@ -15,7 +15,6 @@ import {
 import {
   EVENT_INFO,
   getBanishLine,
-  getKulamDeathHeadline,
   getMonsterDeathHeadline,
   getPeacefulDawnHeadline,
   getTieVoteLine,
@@ -197,6 +196,34 @@ export class GameManager {
       .map((p) => ({ playerId: p.id, socketId: p.socketId! }));
   }
 
+  private getNeighborIds(
+    room: InternalRoom,
+    playerId: string
+  ): { leftId: string | null; rightId: string | null } {
+    const idx = room.players.findIndex((p) => p.id === playerId);
+    if (idx === -1 || room.players.length < 2) {
+      return { leftId: null, rightId: null };
+    }
+    const n = room.players.length;
+    let leftId: string | null = null;
+    for (let step = 1; step < n; step++) {
+      const candidate = room.players[(idx - step + n) % n];
+      if (candidate.alive && candidate.id !== playerId) {
+        leftId = candidate.id;
+        break;
+      }
+    }
+    let rightId: string | null = null;
+    for (let step = 1; step < n; step++) {
+      const candidate = room.players[(idx + step) % n];
+      if (candidate.alive && candidate.id !== playerId) {
+        rightId = candidate.id;
+        break;
+      }
+    }
+    return { leftId, rightId };
+  }
+
   public getClientState(roomCode: string, playerId: string): ClientGameState | null {
     const room = this.rooms.get(roomCode.toUpperCase());
     if (!room) return null;
@@ -247,6 +274,7 @@ export class GameManager {
 
     const selfNightAction = room.nightActions.get(self.id);
     const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
+    const { leftId, rightId } = this.getNeighborIds(room, self.id);
 
     return {
       roomCode: room.roomCode,
@@ -264,6 +292,12 @@ export class GameManager {
       selfLadyFogUsed: Boolean(self.ladyFogUsed),
       selfLunasUsed: Boolean(self.lunasUsed),
       selfKulamUsed: Boolean(self.kulamUsed),
+      selfMaritesLeftUsed: Boolean(self.maritesLeftUsed),
+      selfMaritesRightUsed: Boolean(self.maritesRightUsed),
+      selfLeftNeighborId: leftId,
+      selfRightNeighborId: rightId,
+      selfBabaylanAttemptsLeft: self.babaylanAttemptsLeft ?? 0,
+      selfBabaylanPurifiedSomeone: Boolean(self.babaylanPurifiedSomeone),
       selfLastProtectedId: self.lastProtectedId ?? null,
       selfNightSubmitted: room.nightActions.has(self.id),
       selfNightTargetId: selfNightAction?.targetId ?? null,
@@ -693,6 +727,10 @@ export class GameManager {
       p.lastProtectedId = null;
       p.lunasUsed = false;
       p.kulamUsed = false;
+      p.maritesLeftUsed = false;
+      p.maritesRightUsed = false;
+      p.babaylanAttemptsLeft = 2;
+      p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
       p.angelShieldUsed = false;
       p.angelWardUsed = false;
@@ -762,6 +800,10 @@ export class GameManager {
       p.lastProtectedId = null;
       p.lunasUsed = false;
       p.kulamUsed = false;
+      p.maritesLeftUsed = false;
+      p.maritesRightUsed = false;
+      p.babaylanAttemptsLeft = 2;
+      p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
       p.angelShieldUsed = false;
       p.angelWardUsed = false;
@@ -1081,11 +1123,26 @@ export class GameManager {
     }
 
     if (player.role === "mangkukulam") {
-      if (payload.actionType === "lunas" && player.lunasUsed) {
-        return { ok: false, error: "You already used your Lunas potion!" };
+      if (payload.actionType === "convert" && player.kulamUsed) {
+        return { ok: false, error: "You already used your Enkanto Kulam curse!" };
       }
-      if (payload.actionType === "kulam" && player.kulamUsed) {
-        return { ok: false, error: "You already used your Kulam potion!" };
+    }
+
+    if (player.role === "marites") {
+      if (payload.actionType === "peek_left" && player.maritesLeftUsed) {
+        return { ok: false, error: "You already checked your Left neighbor!" };
+      }
+      if (payload.actionType === "peek_right" && player.maritesRightUsed) {
+        return { ok: false, error: "You already checked your Right neighbor!" };
+      }
+    }
+
+    if (player.role === "babaylan") {
+      if (
+        payload.actionType === "purify" &&
+        ((player.babaylanAttemptsLeft ?? 0) <= 0 || player.babaylanPurifiedSomeone)
+      ) {
+        return { ok: false, error: "No Sacred Purification attempts left!" };
       }
     }
 
@@ -1293,7 +1350,6 @@ export class GameManager {
     }
 
     const protectedByGarlic = new Set<string>();
-    const protectedByLunas = new Set<string>();
     let albularyoActor: Player | null = null;
     let albularyoTargetId: string | null = null;
 
@@ -1312,37 +1368,7 @@ export class GameManager {
       }
     }
 
-    // 3. Mangkukulam Lunas (save) or Kulam (curse)
-    let kulamVictimId: string | null = null;
-    const witch = room.players.find((p) => p.alive && p.role === "mangkukulam");
-    if (witch && !blockedPlayerIds.has(witch.id)) {
-      const act = room.nightActions.get(witch.id);
-      if (act?.actionType === "lunas" && act.targetId && !witch.lunasUsed) {
-        protectedByLunas.add(act.targetId);
-        witch.lunasUsed = true;
-        recordVisit(witch.id, act.targetId);
-        const target = room.players.find((p) => p.id === act.targetId);
-        this.addPrivateNote(room, witch.id, {
-          night: room.dayNumber,
-          title: "Lunas Elixir Used",
-          message: `You blessed ${target?.name ?? "a villager"} with your one-time Lunas elixir.`,
-          tone: "success",
-        });
-      } else if (act?.actionType === "kulam" && act.targetId && !witch.kulamUsed) {
-        kulamVictimId = act.targetId;
-        witch.kulamUsed = true;
-        recordVisit(witch.id, act.targetId);
-        const target = room.players.find((p) => p.id === act.targetId);
-        this.addPrivateNote(room, witch.id, {
-          night: room.dayNumber,
-          title: "Kulam Curse Cast",
-          message: `You secretly cast your one-time Kulam curse on ${target?.name ?? "your target"}.`,
-          tone: "danger",
-        });
-      }
-    }
-
-    // 4. Monster Kill tally
+    // 3. Monster Kill tally
     const aliveMonsters = room.players.filter((p) => p.alive && isMonsterRole(p.role));
     const killTally = new Map<string, number>();
     for (const m of aliveMonsters) {
@@ -1371,7 +1397,6 @@ export class GameManager {
       monsterVictimId = pickRandom(topTargets);
     }
 
-    // Primary killer visits the victim
     const primaryKiller =
       aliveMonsters.find((m) => m.role === "manananggal") ??
       aliveMonsters.find((m) => m.role === "tiktik") ??
@@ -1380,113 +1405,7 @@ export class GameManager {
       recordVisit(primaryKiller.id, monsterVictimId);
     }
 
-    // 5. Babaylan Tawas inspection
-    const babaylan = room.players.find((p) => p.alive && p.role === "babaylan");
-    if (babaylan && !blockedPlayerIds.has(babaylan.id)) {
-      const act = room.nightActions.get(babaylan.id);
-      if (act?.actionType === "inspect" && act.targetId) {
-        const target = room.players.find((p) => p.id === act.targetId);
-        if (target) {
-          recordVisit(babaylan.id, target.id);
-          if (foggedPlayerIds.has(target.id)) {
-            this.addPrivateNote(room, babaylan.id, {
-              night: room.dayNumber,
-              title: `Tawas Obscured: ${target.name}`,
-              message: `Thick Balete mist swallowed your wax bowl! A White Lady obscured ${target.name}'s aura tonight—inconclusive reading!`,
-              tone: "warning",
-            });
-          } else {
-            const readsMonster =
-              isMonsterRole(target.role) && target.role !== "tiktik";
-            this.addPrivateNote(room, babaylan.id, {
-              night: room.dayNumber,
-              title: `Tawas Reading: ${target.name}`,
-              message: readsMonster
-                ? `The molten wax twisted into bat wings! ${target.name} radiates a KAMPON NG DILIM (Monster) aura!`
-                : `The wax cooled into a calm bamboo leaf. ${target.name} appears to be TAUMBAYAN (Innocent aura).`,
-              tone: readsMonster ? "danger" : "success",
-            });
-
-            if (babaylan.isBot) {
-              const mem = room.botMemories.get(babaylan.id);
-              if (mem) {
-                if (readsMonster) {
-                  mem.knownMonsters.add(target.id);
-                  adjustSuspicion(mem, target.id, 80);
-                } else {
-                  mem.knownBarrio.add(target.id);
-                  adjustSuspicion(mem, target.id, -45);
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // 6. Marites lookout report
-    const marites = room.players.find((p) => p.alive && p.role === "marites");
-    if (marites && !blockedPlayerIds.has(marites.id)) {
-      const act = room.nightActions.get(marites.id);
-      if (act?.actionType === "watch" && act.targetId) {
-        const watched = room.players.find((p) => p.id === act.targetId);
-        if (watched) {
-          const visitorIds = [...(visits.get(watched.id) ?? new Set<string>())].filter(
-            (vid) => vid !== marites.id
-          );
-          const visitors = visitorIds
-            .map((vid) => room.players.find((p) => p.id === vid))
-            .filter((p): p is Player => Boolean(p));
-
-          if (foggedPlayerIds.has(watched.id)) {
-            this.addPrivateNote(room, marites.id, {
-              night: room.dayNumber,
-              title: `Chismis Blocked by Fog: ${watched.name}`,
-              message: `Thick supernatural Balete fog rolled across ${watched.name}'s yard! A White Lady blinded your binoculars tonight.`,
-              tone: "warning",
-            });
-          } else if (room.currentEvent === "brownout") {
-            this.addPrivateNote(room, marites.id, {
-              night: room.dayNumber,
-              title: `Chismis Report (Brownout): ${watched.name}`,
-              message:
-                visitors.length === 0
-                  ? `Total blackout, but ${watched.name}'s porch stayed completely quiet all night.`
-                  : `Barrio Brownout! You spotted ${visitors.length} shadowy figure${
-                      visitors.length > 1 ? "s" : ""
-                    } creeping around ${watched.name}'s house, but couldn't make out faces!`,
-              tone: visitors.length > 0 ? "warning" : "info",
-            });
-          } else {
-            this.addPrivateNote(room, marites.id, {
-              night: room.dayNumber,
-              title: `Chismis Report: ${watched.name}'s House`,
-              message:
-                visitors.length === 0
-                  ? `You watched ${watched.name}'s capiz window till sunrise—nobody visited at all.`
-                  : `SPOTTED! ${visitors
-                      .map((v) => v.name)
-                      .join(", ")} visited ${watched.name}'s house last night!`,
-              tone: visitors.length > 0 ? "warning" : "info",
-            });
-
-            if (marites.isBot) {
-              const mem = room.botMemories.get(marites.id);
-              if (mem) {
-                mem.maritesSightings.push({
-                  night: room.dayNumber,
-                  watchedId: watched.id,
-                  watchedName: watched.name,
-                  visitors: visitors.map((v) => ({ id: v.id, name: v.name })),
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Resolve deaths & saves
+    // Resolve monster attack deaths & saves first
     const deaths: NightReport["deaths"] = [];
     let savedCount = 0;
 
@@ -1494,10 +1413,7 @@ export class GameManager {
       const victim = room.players.find((p) => p.id === monsterVictimId && p.alive);
       if (victim) {
         const angelSaver = protectedByAngel.get(victim.id);
-        const isSaved =
-          protectedByGarlic.has(victim.id) ||
-          protectedByLunas.has(victim.id) ||
-          Boolean(angelSaver);
+        const isSaved = protectedByGarlic.has(victim.id) || Boolean(angelSaver);
         if (isSaved) {
           savedCount += 1;
           if (albularyoActor && albularyoTargetId === victim.id) {
@@ -1545,22 +1461,194 @@ export class GameManager {
       }
     }
 
-    if (kulamVictimId && kulamVictimId !== monsterVictimId) {
-      const victim = room.players.find((p) => p.id === kulamVictimId && p.alive);
-      if (victim) {
-        if (protectedByLunas.has(victim.id)) {
-          savedCount += 1;
-        } else {
-          victim.alive = false;
-          victim.eliminatedOnDay = room.dayNumber;
-          victim.eliminatedBy = "Mangkukulam's Kulam";
-          this.assignBotAfterlifeIfEnabled(room, victim);
-          deaths.push({
-            playerId: victim.id,
-            playerName: victim.name,
-            role: room.settings.revealRoleOnDeath ? victim.role : null,
-            cause: "Struck by a midnight Kulam curse",
-          });
+    // 4. Mangkukulam: Turn a living villager into an Enkanto (Tiktik)!
+    const witch = room.players.find((p) => p.alive && p.role === "mangkukulam");
+    if (witch && !blockedPlayerIds.has(witch.id)) {
+      const act = room.nightActions.get(witch.id);
+      if (act?.actionType === "convert" && act.targetId && !witch.kulamUsed) {
+        const target = room.players.find((p) => p.id === act.targetId && p.alive);
+        if (target) {
+          recordVisit(witch.id, target.id);
+          if (isMonsterRole(target.role)) {
+            this.addPrivateNote(room, witch.id, {
+              night: room.dayNumber,
+              title: "Already an Enkanto!",
+              message: `${target.name} already carries Kampon ng Dilim blood! Your Kulam curse was preserved for another night.`,
+              tone: "info",
+            });
+          } else {
+            target.role = "tiktik";
+            witch.kulamUsed = true;
+            if (target.isBot) {
+              room.botMemories.set(target.id, createBotMemory());
+            }
+            this.addPrivateNote(room, witch.id, {
+              night: room.dayNumber,
+              title: `Kulam Complete: ${target.name} Turned!`,
+              message: `Dark magic surged! ${target.name} has been transformed into an Enkanto (Tiktik) and now hunts with Kampon ng Dilim!`,
+              tone: "danger",
+            });
+            this.addPrivateNote(room, target.id, {
+              night: room.dayNumber,
+              title: "CURSED INTO AN ENKANTO!",
+              message:
+                "The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! You are now part of Kampon ng Dilim—check Monster Whisper and hunt with the monsters!",
+              tone: "danger",
+            });
+            this.addSystemMessage(
+              room,
+              `Dark ritual! ${target.name} was turned into a Tiktik by the Mangkukulam and joined Kampon ng Dilim!`,
+              "monsters"
+            );
+          }
+        }
+      }
+    }
+
+    // 5. Babaylan: Purify an Enkanto back into a Taumbayan Villager!
+    const babaylan = room.players.find((p) => p.alive && p.role === "babaylan");
+    if (babaylan && !blockedPlayerIds.has(babaylan.id)) {
+      const act = room.nightActions.get(babaylan.id);
+      if (
+        act?.actionType === "purify" &&
+        act.targetId &&
+        (babaylan.babaylanAttemptsLeft ?? 0) > 0 &&
+        !babaylan.babaylanPurifiedSomeone
+      ) {
+        const target = room.players.find((p) => p.id === act.targetId && p.alive);
+        if (target) {
+          recordVisit(babaylan.id, target.id);
+          if (foggedPlayerIds.has(target.id)) {
+            this.addPrivateNote(room, babaylan.id, {
+              night: room.dayNumber,
+              title: `Purification Blocked by Fog: ${target.name}`,
+              message: `Thick Balete mist from a White Lady disrupted your purification ritual on ${target.name}! Your attempt was not spent.`,
+              tone: "warning",
+            });
+          } else if (isMonsterRole(target.role)) {
+            const oldRoleName = target.role ? ROLES[target.role].name : "Enkanto";
+            target.role = "taumbayan";
+            babaylan.babaylanAttemptsLeft = 0;
+            babaylan.babaylanPurifiedSomeone = true;
+            if (target.isBot) {
+              room.botMemories.set(target.id, createBotMemory());
+            }
+            this.addPrivateNote(room, babaylan.id, {
+              night: room.dayNumber,
+              title: `ENKANTO PURIFIED: ${target.name}!`,
+              message: `Sacred smoke engulfed ${target.name}! You cleansed a ${oldRoleName} back into a human Taumbayan Villager!`,
+              tone: "success",
+            });
+            this.addPrivateNote(room, target.id, {
+              night: room.dayNumber,
+              title: "PURIFIED BY THE BABAYLAN!",
+              message:
+                "Sacred Tawas smoke washed away your Enkanto curse! You are now a human TAUMBAYAN (Barrio Villager)—help the Barrio win!",
+              tone: "success",
+            });
+            this.addSystemMessage(
+              room,
+              `Alarm! ${target.name} was purified by the Babaylan and turned back into a human Taumbayan!`,
+              "monsters"
+            );
+            if (babaylan.isBot) {
+              const mem = room.botMemories.get(babaylan.id);
+              if (mem) {
+                mem.babaylanPurifiedTarget = target.id;
+                mem.knownBarrio.add(target.id);
+                adjustSuspicion(mem, target.id, -80);
+              }
+            }
+          } else {
+            babaylan.babaylanAttemptsLeft = Math.max(
+              0,
+              (babaylan.babaylanAttemptsLeft ?? 1) - 1
+            );
+            this.addPrivateNote(room, babaylan.id, {
+              night: room.dayNumber,
+              title: `Already Human: ${target.name}`,
+              message: `The sacred smoke stayed pure white—${target.name} is not an Enkanto! (${babaylan.babaylanAttemptsLeft} purification attempt${babaylan.babaylanAttemptsLeft === 1 ? "" : "s"} remaining.)`,
+              tone: "info",
+            });
+            if (babaylan.isBot) {
+              const mem = room.botMemories.get(babaylan.id);
+              if (mem) {
+                mem.knownBarrio.add(target.id);
+                adjustSuspicion(mem, target.id, -45);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Marites: Side-Neighbor Seer (1 side per night, Left OR Right, 2 nights max!)
+    const marites = room.players.find((p) => p.alive && p.role === "marites");
+    if (marites && !blockedPlayerIds.has(marites.id)) {
+      const act = room.nightActions.get(marites.id);
+      if (act?.actionType === "peek_left" || act?.actionType === "peek_right") {
+        const isLeft = act.actionType === "peek_left";
+        const alreadyUsed = isLeft ? marites.maritesLeftUsed : marites.maritesRightUsed;
+        const { leftId, rightId } = this.getNeighborIds(room, marites.id);
+        const neighborId = isLeft ? leftId : rightId;
+        const neighbor = neighborId
+          ? room.players.find((p) => p.id === neighborId)
+          : null;
+
+        if (!alreadyUsed && neighbor && neighbor.role) {
+          if (isLeft) marites.maritesLeftUsed = true;
+          else marites.maritesRightUsed = true;
+
+          const sideLabel = isLeft ? "Left" : "Right";
+          if (foggedPlayerIds.has(neighbor.id)) {
+            this.addPrivateNote(room, marites.id, {
+              night: room.dayNumber,
+              title: `${sideLabel} Peek Blocked by Fog`,
+              message: `Supernatural Balete fog from a White Lady covered ${neighbor.name}'s window! You couldn't read their card.`,
+              tone: "warning",
+            });
+          } else if (room.currentEvent === "brownout") {
+            const isEvil =
+              isMonsterRole(neighbor.role) || neighbor.role === "mangkukulam";
+            this.addPrivateNote(room, marites.id, {
+              night: room.dayNumber,
+              title: `${sideLabel} Neighbor Peek (Brownout): ${neighbor.name}`,
+              message: isEvil
+                ? `Too dark to read the exact card during the Brownout, but ${neighbor.name} definitely has a MONSTER / DARK aura!`
+                : `Too dark to read the exact card during the Brownout, but ${neighbor.name} seems to be on the BARRIO side!`,
+              tone: isEvil ? "danger" : "success",
+            });
+          } else {
+            const roleDef = ROLES[neighbor.role];
+            const isEvil =
+              isMonsterRole(neighbor.role) || neighbor.role === "mangkukulam";
+            this.addPrivateNote(room, marites.id, {
+              night: room.dayNumber,
+              title: `${sideLabel} Neighbor Card: ${neighbor.name}`,
+              message: `BINGO! You peeked through your ${sideLabel.toLowerCase()} capiz window and saw ${neighbor.name}'s exact card: ${roleDef.name.toUpperCase()} (${roleDef.factionLabel})!`,
+              tone: isEvil ? "danger" : "success",
+            });
+
+            if (marites.isBot) {
+              const mem = room.botMemories.get(marites.id);
+              if (mem) {
+                mem.maritesPeeks.push({
+                  night: room.dayNumber,
+                  side: isLeft ? "left" : "right",
+                  targetId: neighbor.id,
+                  targetName: neighbor.name,
+                  role: neighbor.role,
+                });
+                if (isEvil) {
+                  mem.knownMonsters.add(neighbor.id);
+                  adjustSuspicion(mem, neighbor.id, 85);
+                } else {
+                  mem.knownBarrio.add(neighbor.id);
+                  adjustSuspicion(mem, neighbor.id, -55);
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -1574,19 +1662,6 @@ export class GameManager {
       room.afterTanodPhase = "day_discussion";
     }
 
-    // Update Marites bot suspicion if their watched target died!
-    if (marites?.isBot) {
-      const mem = room.botMemories.get(marites.id);
-      const latest = mem?.maritesSightings[mem.maritesSightings.length - 1];
-      if (mem && latest && latest.night === room.dayNumber) {
-        if (deaths.some((d) => d.playerId === latest.watchedId)) {
-          for (const v of latest.visitors) {
-            adjustSuspicion(mem, v.id, 65);
-          }
-        }
-      }
-    }
-
     let headline = getPeacefulDawnHeadline();
     let subtext =
       savedCount > 0
@@ -1595,9 +1670,7 @@ export class GameManager {
 
     if (deaths.length === 1) {
       const d = deaths[0];
-      headline = d.cause.includes("Kulam")
-        ? getKulamDeathHeadline(d.playerName)
-        : getMonsterDeathHeadline(d.playerName);
+      headline = getMonsterDeathHeadline(d.playerName);
       subtext = d.role
         ? `${d.playerName} was revealed to be the ${ROLES[d.role].name}.`
         : "Their secret identity faded with the morning mist.";
@@ -1605,7 +1678,7 @@ export class GameManager {
       headline = `Chaos at Dawn! ${deaths
         .map((d) => d.playerName)
         .join(" and ")} did not survive the night!`;
-      subtext = "Both monsters and dark curses were busy before sunrise.";
+      subtext = "Darkness struck hard across Barangay Takipsilim.";
     }
 
     room.lastNightReport = {
@@ -2094,13 +2167,18 @@ export class GameManager {
 
     if (aliveMonsters.length === 0) {
       const winnerIds = room.players
-        .filter((p) => !isMonsterRole(p.role) && p.role !== "tikbalang")
+        .filter(
+          (p) =>
+            !isMonsterRole(p.role) &&
+            p.role !== "tikbalang" &&
+            p.role !== "mangkukulam"
+        )
         .map((p) => p.id);
       room.winner = {
         faction: "barrio",
         title: "Taumbayan (The Barrio) Wins!",
         subtitle:
-          "The sun rises safely over Barangay Takipsilim! Break out the hot pandesal—every monster has been banished!",
+          "The sun rises safely over Barangay Takipsilim! Break out the hot pandesal—every Enkanto has been banished or purified!",
         winnerIds,
       };
       room.phase = "game_over";
@@ -2113,7 +2191,7 @@ export class GameManager {
 
     if (aliveMonsters.length >= aliveNonMonsters.length) {
       const winnerIds = room.players
-        .filter((p) => isMonsterRole(p.role))
+        .filter((p) => isMonsterRole(p.role) || p.role === "mangkukulam")
         .map((p) => p.id);
       room.winner = {
         faction: "monsters",
