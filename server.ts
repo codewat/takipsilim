@@ -6,6 +6,7 @@ import { GameManager } from "./src/lib/game/engine";
 import type {
   AfterlifeForm,
   NightActionPayload,
+  RoleId,
   RoomSettings,
 } from "./src/lib/game/types";
 
@@ -57,6 +58,9 @@ app.prepare().then(() => {
           playerId: string;
           autoBotCount?: number;
           autoStart?: boolean;
+          modMode?: boolean;
+          hostForcedRole?: RoleId | null;
+          modPeekAllRoles?: boolean;
         },
         ack?: (res: { ok: boolean; roomCode?: string; error?: string }) => void
       ) => {
@@ -68,6 +72,9 @@ app.prepare().then(() => {
             {
               autoBotCount: data.autoBotCount,
               autoStart: data.autoStart,
+              modMode: data.modMode,
+              hostForcedRole: data.hostForcedRole,
+              modPeekAllRoles: data.modPeekAllRoles,
             }
           );
           ack?.({ ok: true, roomCode });

@@ -293,7 +293,13 @@ export class GameManager {
     hostName: string,
     playerId: string,
     socketId: string,
-    options?: { autoBotCount?: number; autoStart?: boolean }
+    options?: {
+      autoBotCount?: number;
+      autoStart?: boolean;
+      modMode?: boolean;
+      hostForcedRole?: RoleId | null;
+      modPeekAllRoles?: boolean;
+    }
   ): { roomCode: string } {
     const cleanName = hostName.trim().slice(0, 20) || "Player 1";
     const roomCode = generateRoomCode(new Set(this.rooms.keys()));
@@ -311,12 +317,23 @@ export class GameManager {
       avatarSeed: Math.floor(Math.random() * 10000),
     };
 
+    const modMode = Boolean(options?.modMode);
+    const forcedRole =
+      modMode && options?.hostForcedRole && options.hostForcedRole in ROLES
+        ? options.hostForcedRole
+        : null;
+
     const room: InternalRoom = {
       roomCode,
       phase: "lobby",
       dayNumber: 0,
       phaseEndsAt: null,
-      settings: { ...DEFAULT_SETTINGS },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        modMode,
+        hostForcedRole: forcedRole,
+        modPeekAllRoles: modMode ? Boolean(options?.modPeekAllRoles) : false,
+      },
       players: [host],
       botMemories: new Map(),
       nightActions: new Map(),

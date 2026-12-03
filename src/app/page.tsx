@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ROLE_ORDER, ROLES } from "@/lib/game/roles";
+import type { RoleId } from "@/lib/game/types";
 import {
   getOrCreatePlayerId,
   getSavedPlayerName,
@@ -15,6 +16,8 @@ import {
   ArrowRight,
   BookOpen,
   Bot,
+  Eye,
+  FlaskConical,
   Moon,
   QrCode,
   Sparkles,
@@ -34,6 +37,9 @@ export default function HomePage() {
   const [playerName, setPlayerName] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [soloPlayerCount, setSoloPlayerCount] = useState(7);
+  const [soloModMode, setSoloModMode] = useState(false);
+  const [soloForcedRole, setSoloForcedRole] = useState<RoleId | "">("");
+  const [soloModPeek, setSoloModPeek] = useState(false);
   const [busyMode, setBusyMode] = useState<"solo" | "host" | "join" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -67,6 +73,9 @@ export default function HomePage() {
         playerId,
         autoBotCount: soloPlayerCount - 1,
         autoStart: true,
+        modMode: soloModMode,
+        hostForcedRole: soloModMode && soloForcedRole ? soloForcedRole : null,
+        modPeekAllRoles: soloModMode ? soloModPeek : false,
       },
       (res: { ok: boolean; roomCode?: string; error?: string }) => {
         if (res.ok && res.roomCode) {
@@ -260,6 +269,69 @@ export default function HomePage() {
                     <span>7 (Classic)</span>
                     <span>9+ (All Roles)</span>
                   </div>
+                </div>
+
+                {/* Solo Mod / Test Mode */}
+                <div className="mt-4 rounded-xl border border-purple-400/25 bg-twilight-950/65 p-3">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-purple-200">
+                    <span className="inline-flex items-center gap-1.5">
+                      <FlaskConical className="h-3.5 w-3.5 text-purple-300" />
+                      Mod / Test Mode
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={soloModMode}
+                      onChange={(e) => setSoloModMode(e.target.checked)}
+                      className="h-4 w-4 accent-purple-400"
+                    />
+                  </label>
+
+                  {soloModMode && (
+                    <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+                      <div>
+                        <label
+                          htmlFor="solo-role-select"
+                          className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
+                        >
+                          Play As Character
+                        </label>
+                        <select
+                          id="solo-role-select"
+                          value={soloForcedRole}
+                          onChange={(e) =>
+                            setSoloForcedRole(e.target.value as RoleId | "")
+                          }
+                          className="mt-1 w-full rounded-lg border border-white/15 bg-twilight-900 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-purple-400"
+                        >
+                          <option value="">Random Role</option>
+                          {ROLE_ORDER.map((roleId) => (
+                            <option key={roleId} value={roleId}>
+                              {ROLES[roleId].name} (
+                              {ROLES[roleId].faction === "monsters"
+                                ? "Monster"
+                                : ROLES[roleId].faction === "neutral"
+                                  ? "Neutral"
+                                  : "Barrio"}
+                              )
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] text-purple-200">
+                        <span className="inline-flex items-center gap-1">
+                          <Eye className="h-3 w-3" />
+                          Mod Peek (See All Roles)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={soloModPeek}
+                          onChange={(e) => setSoloModPeek(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-purple-400"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               </div>
 
