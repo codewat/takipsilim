@@ -1,0 +1,1760 @@
+import {
+  adjustSuspicion,
+  BOT_NAMES,
+  createBotMemory,
+  generateBotDayLine,
+  generateBotReplyToMention,
+  generateMonsterWhisper,
+  pickBotDayVote,
+  pickBotNightAction,
+  pickBotTanodRevenge,
+  type BotMemory,
+} from "./bots";
+import {
+  EVENT_INFO,
+  getBanishLine,
+  getKulamDeathHeadline,
+  getMonsterDeathHeadline,
+  getPeacefulDawnHeadline,
+  getTieVoteLine,
+  pickRandom,
+} from "./narration";
+import { buildRoleDeck, isMonsterRole, ROLES } from "./roles";
+import type {
+  ChatMessage,
+  ClientGameState,
+  ClientPlayerView,
+  GamePhase,
+  NightActionPayload,
+  NightEventType,
+  NightReport,
+  Player,
+  PrivateNote,
+  RoleId,
+  RoomSettings,
+  WinnerInfo,
+} from "./types";
+
+const DEFAULT_SETTINGS: RoomSettings = {
+  maxPlayers: 12,
+  nightDurationSec: 35,
+  discussionDurationSec: 65,
+  voteDurationSec: 30,
+  enableBarrioEvents: true,
+  revealRoleOnDeath: true,
+  customDeck: null,
+};
+
+interface InternalRoom {
+  roomCode: string;
+  phase: GamePhase;
+  dayNumber: number;
+  phaseEndsAt: number | null;
+  settings: RoomSettings;
+  players: Player[];
+  botMemories: Map<string, BotMemory>;
+  nightActions: Map<string, NightActionPayload>;
+  monsterKillVotes: Record<string, string>;
+  dayVotes: Record<string, string>;
+  readyToSkipIds: Set<string>;
+  currentEvent: NightEventType;
+  lastNightReport: NightReport | null;
+  pendingTanodId: string | null;
+  afterTanodPhase: "day_discussion" | "night" | null;
+  publicMessages: ChatMessage[];
+  monsterMessages: ChatMessage[];
+  privateNotes: Map<string, PrivateNote[]>;
+  winner: WinnerInfo | null;
+  phaseTimer: ReturnType<typeof setTimeout> | null;
+  botTimers: ReturnType<typeof setTimeout>[];
+  lastActivity: number;
+}
+
+type BroadcastCallback = (roomCode: string) => void;
+
+function uid(): string {
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function generateRoomCode(existing: Set<string>): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let code = "";
+    for (let i = 0; i < 4; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!existing.has(code)) return code;
+  }
+  return Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export class GameManager {
+  private rooms = new Map<string, InternalRoom>();
+  private socketToPlayer = new Map<string, { roomCode: string; playerId: string }>();
+  private onBroadcast: BroadcastCallback;
+
+  constructor(onBroadcast: BroadcastCallback) {
+    this.onBroadcast = onBroadcast;
+
+    // Periodic cleanup of stale idle rooms (> 2 hours inactive)
+    setInterval(() => {
+      const now = Date.now();
+      for (const [code, room] of this.rooms.entries()) {
+        if (now - room.lastActivity > 2 * 60 * 60 * 1000) {
+          this.clearAllTimers(room);
+          this.rooms.delete(code);
+        }
+      }
+    }, 10 * 60 * 1000).unref();
+  }
+
+  private clearPhaseTimer(room: InternalRoom): void {
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+  }
+
+  private clearBotTimers(room: InternalRoom): void {
+    for (const t of room.botTimers) {
+      clearTimeout(t);
+    }
+    room.botTimers = [];
+  }
+
+  private clearAllTimers(room: InternalRoom): void {
+    this.clearPhaseTimer(room);
+    this.clearBotTimers(room);
+  }
+
+  private scheduleBotTimer(room: InternalRoom, fn: () => void, ms: number): void {
+    const t = setTimeout(() => {
+      if (!this.rooms.has(room.roomCode)) return;
+      fn();
+    }, ms);
+    room.botTimers.push(t);
+  }
+
+  private broadcast(room: InternalRoom): void {
+    room.lastActivity = Date.now();
+    this.onBroadcast(room.roomCode);
+  }
+
+  private addSystemMessage(
+    room: InternalRoom,
+    text: string,
+    channel: "public" | "monsters" = "public"
+  ): void {
+    const msg: ChatMessage = {
+      id: uid(),
+      senderId: "system",
+      senderName: "Barrio Narrator",
+      senderIsBot: false,
+      channel: channel === "monsters" ? "monsters" : "system",
+      text,
+      timestamp: Date.now(),
+    };
+    if (channel === "monsters") {
+      room.monsterMessages.push(msg);
+      if (room.monsterMessages.length > 80) room.monsterMessages.shift();
+    } else {
+      room.publicMessages.push(msg);
+      if (room.publicMessages.length > 150) room.publicMessages.shift();
+    }
+  }
+
+  private addPrivateNote(
+    room: InternalRoom,
+    playerId: string,
+    note: Omit<PrivateNote, "id">
+  ): void {
+    const list = room.privateNotes.get(playerId) ?? [];
+    list.push({ id: uid(), ...note });
+    room.privateNotes.set(playerId, list);
+  }
+
+  public getRoomPlayerSockets(roomCode: string): Array<{ playerId: string; socketId: string }> {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return [];
+    return room.players
+      .filter((p) => !p.isBot && p.socketId)
+      .map((p) => ({ playerId: p.id, socketId: p.socketId! }));
+  }
+
+  public getClientState(roomCode: string, playerId: string): ClientGameState | null {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return null;
+    const self = room.players.find((p) => p.id === playerId);
+    if (!self) return null;
+
+    const selfIsMonster = isMonsterRole(self.role);
+    const showAllRoles = room.phase === "game_over";
+
+    const players: ClientPlayerView[] = room.players.map((p) => {
+      let revealedRole: RoleId | null = null;
+      if (showAllRoles) {
+        revealedRole = p.role;
+      } else if (p.id === self.id) {
+        revealedRole = p.role;
+      } else if (!p.alive && room.settings.revealRoleOnDeath) {
+        revealedRole = p.role;
+      } else if (selfIsMonster && isMonsterRole(p.role)) {
+        revealedRole = p.role;
+      }
+
+      return {
+        id: p.id,
+        name: p.name,
+        isBot: p.isBot,
+        isHost: p.isHost,
+        connected: p.connected,
+        alive: p.alive,
+        readyForNext: p.readyForNext,
+        avatarSeed: p.avatarSeed,
+        revealedRole,
+        eliminatedOnDay: p.eliminatedOnDay,
+        eliminatedBy: p.eliminatedBy,
+      };
+    });
+
+    const monsterTeammates = selfIsMonster
+      ? room.players
+          .filter((p) => isMonsterRole(p.role) && p.id !== self.id)
+          .map((p) => p.id)
+      : [];
+
+    const selfNightAction = room.nightActions.get(self.id);
+    const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
+
+    return {
+      roomCode: room.roomCode,
+      phase: room.phase,
+      dayNumber: room.dayNumber,
+      phaseEndsAt: room.phaseEndsAt,
+      settings: room.settings,
+      selfId: self.id,
+      selfRole: self.role,
+      selfAlive: self.alive,
+      selfLunasUsed: Boolean(self.lunasUsed),
+      selfKulamUsed: Boolean(self.kulamUsed),
+      selfLastProtectedId: self.lastProtectedId ?? null,
+      selfNightSubmitted: room.nightActions.has(self.id),
+      selfNightTargetId: selfNightAction?.targetId ?? null,
+      selfNightActionType: selfNightAction?.actionType ?? null,
+      selfVoteTargetId: room.dayVotes[self.id] ?? null,
+      selfReadyToSkip: room.readyToSkipIds.has(self.id),
+      readyToSkipCount: room.readyToSkipIds.size,
+      aliveHumanCount: aliveHumans.length,
+      players,
+      monsterTeammates,
+      monsterKillVotes: selfIsMonster ? { ...room.monsterKillVotes } : {},
+      dayVotes:
+        room.phase === "day_vote" || room.phase === "game_over"
+          ? { ...room.dayVotes }
+          : {},
+      currentEvent: room.currentEvent,
+      lastNightReport: room.lastNightReport,
+      pendingTanodId: room.pendingTanodId,
+      publicMessages: room.publicMessages,
+      monsterMessages: selfIsMonster || showAllRoles ? room.monsterMessages : [],
+      privateNotes: room.privateNotes.get(self.id) ?? [],
+      winner: room.winner,
+    };
+  }
+
+  public createRoom(
+    hostName: string,
+    playerId: string,
+    socketId: string,
+    options?: { autoBotCount?: number; autoStart?: boolean }
+  ): { roomCode: string } {
+    const cleanName = hostName.trim().slice(0, 20) || "Player 1";
+    const roomCode = generateRoomCode(new Set(this.rooms.keys()));
+
+    const host: Player = {
+      id: playerId,
+      socketId,
+      name: cleanName,
+      isBot: false,
+      isHost: true,
+      connected: true,
+      alive: true,
+      role: null,
+      readyForNext: false,
+      avatarSeed: Math.floor(Math.random() * 10000),
+    };
+
+    const room: InternalRoom = {
+      roomCode,
+      phase: "lobby",
+      dayNumber: 0,
+      phaseEndsAt: null,
+      settings: { ...DEFAULT_SETTINGS },
+      players: [host],
+      botMemories: new Map(),
+      nightActions: new Map(),
+      monsterKillVotes: {},
+      dayVotes: {},
+      readyToSkipIds: new Set(),
+      currentEvent: "calm",
+      lastNightReport: null,
+      pendingTanodId: null,
+      afterTanodPhase: null,
+      publicMessages: [],
+      monsterMessages: [],
+      privateNotes: new Map(),
+      winner: null,
+      phaseTimer: null,
+      botTimers: [],
+      lastActivity: Date.now(),
+    };
+
+    this.rooms.set(roomCode, room);
+    this.socketToPlayer.set(socketId, { roomCode, playerId });
+
+    this.addSystemMessage(
+      room,
+      `Welcome to Barangay Takipsilim! Share room code ${roomCode} or add AI bots to fill the table.`
+    );
+
+    if (options?.autoBotCount && options.autoBotCount > 0) {
+      const count = Math.min(11, Math.max(1, options.autoBotCount));
+      for (let i = 0; i < count; i++) {
+        this.addBotInternal(room);
+      }
+    }
+
+    if (options?.autoStart && room.players.length >= 5) {
+      this.startGameInternal(room);
+    } else {
+      this.broadcast(room);
+    }
+
+    return { roomCode };
+  }
+
+  public joinRoom(
+    rawCode: string,
+    playerName: string,
+    playerId: string,
+    socketId: string
+  ): { ok: true; roomCode: string } | { ok: false; error: string } {
+    const roomCode = rawCode.trim().toUpperCase();
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      return { ok: false, error: `Room "${roomCode}" not found. Check the code and try again!` };
+    }
+
+    const existing = room.players.find((p) => p.id === playerId);
+    if (existing) {
+      existing.socketId = socketId;
+      existing.connected = true;
+      if (playerName.trim()) {
+        existing.name = playerName.trim().slice(0, 20);
+      }
+      this.socketToPlayer.set(socketId, { roomCode, playerId });
+      this.broadcast(room);
+      return { ok: true, roomCode };
+    }
+
+    if (room.phase !== "lobby") {
+      return {
+        ok: false,
+        error: "That match has already started! Wait for the next round or ask the host to restart.",
+      };
+    }
+
+    if (room.players.length >= room.settings.maxPlayers) {
+      // If there's a bot, replace one bot so a real friend can join!
+      const botIndex = room.players.findIndex((p) => p.isBot);
+      if (botIndex >= 0) {
+        room.players.splice(botIndex, 1);
+      } else {
+        return { ok: false, error: "This barrio is already full (12 players max)." };
+      }
+    }
+
+    const cleanName = playerName.trim().slice(0, 20) || `Villager ${room.players.length + 1}`;
+    const duplicateName = room.players.some(
+      (p) => p.name.toLowerCase() === cleanName.toLowerCase()
+    );
+    const finalName = duplicateName ? `${cleanName} ${room.players.length + 1}` : cleanName;
+
+    room.players.push({
+      id: playerId,
+      socketId,
+      name: finalName,
+      isBot: false,
+      isHost: false,
+      connected: true,
+      alive: true,
+      role: null,
+      readyForNext: false,
+      avatarSeed: Math.floor(Math.random() * 10000),
+    });
+
+    this.socketToPlayer.set(socketId, { roomCode, playerId });
+    this.addSystemMessage(room, `${finalName} walked into the barrio!`);
+    this.broadcast(room);
+    return { ok: true, roomCode };
+  }
+
+  public handleDisconnect(socketId: string): void {
+    const ref = this.socketToPlayer.get(socketId);
+    if (!ref) return;
+    this.socketToPlayer.delete(socketId);
+    const room = this.rooms.get(ref.roomCode);
+    if (!room) return;
+    const player = room.players.find((p) => p.id === ref.playerId);
+    if (!player) return;
+    // Only mark disconnected if this socket is still their active socket
+    if (player.socketId === socketId) {
+      player.connected = false;
+      player.socketId = null;
+      this.broadcast(room);
+    }
+  }
+
+  public leaveRoom(roomCode: string, playerId: string): void {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return;
+    const idx = room.players.findIndex((p) => p.id === playerId);
+    if (idx === -1) return;
+    const [removed] = room.players.splice(idx, 1);
+    if (removed.socketId) {
+      this.socketToPlayer.delete(removed.socketId);
+    }
+
+    const remainingHumans = room.players.filter((p) => !p.isBot);
+    if (remainingHumans.length === 0) {
+      this.clearAllTimers(room);
+      this.rooms.delete(room.roomCode);
+      return;
+    }
+
+    if (removed.isHost) {
+      remainingHumans[0].isHost = true;
+    }
+
+    this.addSystemMessage(room, `${removed.name} left the barrio.`);
+    this.broadcast(room);
+  }
+
+  private addBotInternal(room: InternalRoom): boolean {
+    if (room.players.length >= room.settings.maxPlayers) return false;
+    const usedNames = new Set(room.players.map((p) => p.name.toLowerCase()));
+    const available = BOT_NAMES.filter((n) => !usedNames.has(n.toLowerCase()));
+    const botName =
+      available.length > 0
+        ? pickRandom(available)
+        : `Bot ${room.players.length + 1}`;
+    const botId = `bot_${uid()}`;
+    room.players.push({
+      id: botId,
+      socketId: null,
+      name: botName,
+      isBot: true,
+      isHost: false,
+      connected: true,
+      alive: true,
+      role: null,
+      readyForNext: true,
+      avatarSeed: Math.floor(Math.random() * 10000),
+    });
+    return true;
+  }
+
+  public addBot(roomCode: string, requesterId: string): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return { ok: false, error: "Room not found." };
+    const req = room.players.find((p) => p.id === requesterId);
+    if (!req?.isHost || room.phase !== "lobby") {
+      return { ok: false, error: "Only the host can add AI bots in the lobby." };
+    }
+    if (!this.addBotInternal(room)) {
+      return { ok: false, error: "Room is already at max players (12)." };
+    }
+    this.broadcast(room);
+    return { ok: true };
+  }
+
+  public removeBot(
+    roomCode: string,
+    requesterId: string,
+    botId?: string
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return { ok: false, error: "Room not found." };
+    const req = room.players.find((p) => p.id === requesterId);
+    if (!req?.isHost || room.phase !== "lobby") {
+      return { ok: false, error: "Only the host can remove bots in the lobby." };
+    }
+    const idx = botId
+      ? room.players.findIndex((p) => p.isBot && p.id === botId)
+      : [...room.players].reverse().findIndex((p) => p.isBot);
+
+    if (idx < 0) return { ok: false, error: "No AI bot to remove." };
+    const realIdx = botId ? idx : room.players.length - 1 - idx;
+    room.players.splice(realIdx, 1);
+    this.broadcast(room);
+    return { ok: true };
+  }
+
+  public fillBotsToTarget(
+    roomCode: string,
+    requesterId: string,
+    targetCount: number
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return { ok: false, error: "Room not found." };
+    const req = room.players.find((p) => p.id === requesterId);
+    if (!req?.isHost || room.phase !== "lobby") {
+      return { ok: false, error: "Only the host can modify bots in the lobby." };
+    }
+    const clamped = Math.max(5, Math.min(12, targetCount));
+    while (room.players.length < clamped) {
+      if (!this.addBotInternal(room)) break;
+    }
+    this.broadcast(room);
+    return { ok: true };
+  }
+
+  public updateSettings(
+    roomCode: string,
+    requesterId: string,
+    partial: Partial<RoomSettings>
+  ): void {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return;
+    const req = room.players.find((p) => p.id === requesterId);
+    if (!req?.isHost || room.phase !== "lobby") return;
+
+    let nextCustomDeck = room.settings.customDeck;
+    if ("customDeck" in partial) {
+      if (partial.customDeck === null) {
+        nextCustomDeck = null;
+      } else if (Array.isArray(partial.customDeck)) {
+        nextCustomDeck = partial.customDeck
+          .filter((r): r is RoleId => r in ROLES)
+          .slice(0, 12);
+      }
+    }
+
+    room.settings = {
+      ...room.settings,
+      ...partial,
+      customDeck: nextCustomDeck,
+      nightDurationSec: Math.max(
+        15,
+        Math.min(90, partial.nightDurationSec ?? room.settings.nightDurationSec)
+      ),
+      discussionDurationSec: Math.max(
+        25,
+        Math.min(180, partial.discussionDurationSec ?? room.settings.discussionDurationSec)
+      ),
+      voteDurationSec: Math.max(
+        15,
+        Math.min(90, partial.voteDurationSec ?? room.settings.voteDurationSec)
+      ),
+    };
+    this.broadcast(room);
+  }
+
+  public startGame(
+    roomCode: string,
+    requesterId: string
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return { ok: false, error: "Room not found." };
+    const req = room.players.find((p) => p.id === requesterId);
+    if (!req?.isHost) return { ok: false, error: "Only the host can start the game." };
+    if (room.players.length < 5) {
+      return {
+        ok: false,
+        error: "Need at least 5 players to start! Add AI bots or invite friends.",
+      };
+    }
+
+    if (room.settings.customDeck !== null) {
+      const deck = room.settings.customDeck;
+      if (deck.length !== room.players.length) {
+        return {
+          ok: false,
+          error: `Custom Role Deck has ${deck.length} card${deck.length === 1 ? "" : "s"}, but there are ${room.players.length} players. Match the card count or switch back to Auto Balanced!`,
+        };
+      }
+      const monsterCount = deck.filter((r) => isMonsterRole(r)).length;
+      const predatorCount = deck.filter(
+        (r) => r === "manananggal" || r === "tiktik"
+      ).length;
+      const nonMonsterCount = deck.length - monsterCount;
+      if (monsterCount < 1 || predatorCount < 1) {
+        return {
+          ok: false,
+          error:
+            "Custom Role Deck needs at least 1 hunting Monster (Manananggal or Tiktik)!",
+        };
+      }
+      if (monsterCount >= nonMonsterCount) {
+        return {
+          ok: false,
+          error: "Too many Monsters! Monsters must be fewer than the Barrio + Neutral players.",
+        };
+      }
+    }
+
+    this.startGameInternal(room);
+    return { ok: true };
+  }
+
+  public returnToLobby(roomCode: string, requesterId: string): void {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return;
+    const req = room.players.find((p) => p.id === requesterId);
+    if (!req?.isHost) return;
+    this.clearAllTimers(room);
+    room.phase = "lobby";
+    room.dayNumber = 0;
+    room.phaseEndsAt = null;
+    room.winner = null;
+    room.lastNightReport = null;
+    room.pendingTanodId = null;
+    room.afterTanodPhase = null;
+    room.nightActions.clear();
+    room.monsterKillVotes = {};
+    room.dayVotes = {};
+    room.readyToSkipIds.clear();
+    room.privateNotes.clear();
+    room.monsterMessages = [];
+    for (const p of room.players) {
+      p.alive = true;
+      p.role = null;
+      p.readyForNext = p.isBot;
+      p.lastProtectedId = null;
+      p.lunasUsed = false;
+      p.kulamUsed = false;
+      p.eliminatedOnDay = undefined;
+      p.eliminatedBy = undefined;
+    }
+    this.addSystemMessage(room, "Returned to the barrio lobby. Ready for another round!");
+    this.broadcast(room);
+  }
+
+  private startGameInternal(room: InternalRoom): void {
+    this.clearAllTimers(room);
+
+    const sourceDeck =
+      room.settings.customDeck &&
+      room.settings.customDeck.length === room.players.length
+        ? room.settings.customDeck
+        : buildRoleDeck(room.players.length);
+    const deck = shuffle(sourceDeck);
+    room.dayNumber = 0;
+    room.winner = null;
+    room.lastNightReport = null;
+    room.pendingTanodId = null;
+    room.afterTanodPhase = null;
+    room.nightActions.clear();
+    room.monsterKillVotes = {};
+    room.dayVotes = {};
+    room.readyToSkipIds.clear();
+    room.publicMessages = [];
+    room.monsterMessages = [];
+    room.privateNotes.clear();
+    room.botMemories.clear();
+
+    room.players.forEach((p, i) => {
+      p.role = deck[i];
+      p.alive = true;
+      p.readyForNext = p.isBot;
+      p.lastProtectedId = null;
+      p.lunasUsed = false;
+      p.kulamUsed = false;
+      p.eliminatedOnDay = undefined;
+      p.eliminatedBy = undefined;
+      if (p.isBot) {
+        room.botMemories.set(p.id, createBotMemory());
+      }
+    });
+
+    room.phase = "role_reveal";
+    const revealMs = 10_000;
+    room.phaseEndsAt = Date.now() + revealMs;
+
+    this.addSystemMessage(
+      room,
+      "Twilight falls over Barangay Takipsilim. Inspect your secret creature card!"
+    );
+    this.addSystemMessage(
+      room,
+      "Monster Whisper opened. Coordinate your midnight hunt without alerting the barrio!",
+      "monsters"
+    );
+
+    this.broadcast(room);
+    room.phaseTimer = setTimeout(() => this.startNight(room), revealMs);
+  }
+
+  public markReady(roomCode: string, playerId: string): void {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return;
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) return;
+
+    if (room.phase === "role_reveal") {
+      player.readyForNext = true;
+      const allHumansReady = room.players
+        .filter((p) => !p.isBot && p.connected)
+        .every((p) => p.readyForNext);
+      if (allHumansReady) {
+        this.clearPhaseTimer(room);
+        this.startNight(room);
+        return;
+      }
+      this.broadcast(room);
+      return;
+    }
+
+    if (room.phase === "dawn") {
+      player.readyForNext = true;
+      const allHumansReady = room.players
+        .filter((p) => !p.isBot && p.connected)
+        .every((p) => p.readyForNext);
+      if (allHumansReady) {
+        this.clearPhaseTimer(room);
+        this.proceedAfterDawn(room);
+        return;
+      }
+      this.broadcast(room);
+      return;
+    }
+
+    if (room.phase === "day_discussion" && player.alive) {
+      if (room.readyToSkipIds.has(player.id)) {
+        room.readyToSkipIds.delete(player.id);
+      } else {
+        room.readyToSkipIds.add(player.id);
+      }
+      const aliveHumans = room.players.filter((p) => !p.isBot && p.alive && p.connected);
+      if (
+        aliveHumans.length > 0 &&
+        aliveHumans.every((p) => room.readyToSkipIds.has(p.id))
+      ) {
+        this.clearAllTimers(room);
+        this.startDayVote(room);
+        return;
+      }
+      this.broadcast(room);
+    }
+  }
+
+  private startNight(room: InternalRoom): void {
+    this.clearAllTimers(room);
+    room.dayNumber += 1;
+    room.phase = "night";
+    room.nightActions.clear();
+    room.monsterKillVotes = {};
+    room.dayVotes = {};
+    room.readyToSkipIds.clear();
+
+    // Pick night event (always calm on Night 1)
+    if (room.dayNumber === 1 || !room.settings.enableBarrioEvents) {
+      room.currentEvent = "calm";
+    } else {
+      const roll = Math.random();
+      if (roll < 0.14) room.currentEvent = "brownout";
+      else if (roll < 0.28) room.currentEvent = "blood_moon";
+      else if (roll < 0.4) room.currentEvent = "full_moon";
+      else room.currentEvent = "calm";
+    }
+
+    const durationMs = room.settings.nightDurationSec * 1000;
+    room.phaseEndsAt = Date.now() + durationMs;
+
+    const eventBanner =
+      room.currentEvent !== "calm"
+        ? ` — ${EVENT_INFO[room.currentEvent].name}! ${EVENT_INFO[room.currentEvent].desc}`
+        : "";
+    this.addSystemMessage(
+      room,
+      `Night ${room.dayNumber} begins. Lock your nipa huts!${eventBanner}`
+    );
+
+    // Schedule AI bot night actions
+    const canRepeatProtect = room.currentEvent === "full_moon";
+    const aliveBots = room.players.filter((p) => p.isBot && p.alive);
+    aliveBots.forEach((bot, idx) => {
+      const delay = 1400 + idx * 450 + Math.floor(Math.random() * 800);
+      this.scheduleBotTimer(
+        room,
+        () => {
+          if (room.phase !== "night") return;
+          const mem = room.botMemories.get(bot.id) ?? createBotMemory();
+          const action = pickBotNightAction(
+            bot,
+            room.players,
+            mem,
+            room.dayNumber,
+            room.monsterKillVotes,
+            canRepeatProtect
+          );
+          room.nightActions.set(bot.id, action);
+
+          if (action.actionType === "kill" && action.targetId) {
+            room.monsterKillVotes[bot.id] = action.targetId;
+            const target = room.players.find((p) => p.id === action.targetId);
+            if (target && Math.random() < 0.75) {
+              room.monsterMessages.push({
+                id: uid(),
+                senderId: bot.id,
+                senderName: bot.name,
+                senderIsBot: true,
+                channel: "monsters",
+                text: generateMonsterWhisper(bot, target.name, bot.role),
+                timestamp: Date.now(),
+              });
+            }
+          } else if (action.actionType === "block" && action.targetId) {
+            const target = room.players.find((p) => p.id === action.targetId);
+            if (target && Math.random() < 0.7) {
+              room.monsterMessages.push({
+                id: uid(),
+                senderId: bot.id,
+                senderName: bot.name,
+                senderIsBot: true,
+                channel: "monsters",
+                text: generateMonsterWhisper(bot, target.name, bot.role),
+                timestamp: Date.now(),
+              });
+            }
+          }
+
+          this.broadcast(room);
+          this.checkNightEarlyResolve(room);
+        },
+        delay
+      );
+    });
+
+    this.broadcast(room);
+    room.phaseTimer = setTimeout(() => this.resolveNight(room), durationMs);
+  }
+
+  public submitNightAction(
+    roomCode: string,
+    playerId: string,
+    payload: NightActionPayload
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room || room.phase !== "night") {
+      return { ok: false, error: "Not currently Night phase." };
+    }
+    const player = room.players.find((p) => p.id === playerId && p.alive);
+    if (!player || !player.role) {
+      return { ok: false, error: "Only living players can act at night." };
+    }
+
+    // Validate Albularyo repeat protect rule (unless Full Moon)
+    if (
+      player.role === "albularyo" &&
+      payload.actionType === "protect" &&
+      room.currentEvent !== "full_moon" &&
+      payload.targetId &&
+      payload.targetId === player.lastProtectedId
+    ) {
+      return {
+        ok: false,
+        error: "You cannot protect the same villager two nights in a row!",
+      };
+    }
+
+    if (player.role === "mangkukulam") {
+      if (payload.actionType === "lunas" && player.lunasUsed) {
+        return { ok: false, error: "You already used your Lunas potion!" };
+      }
+      if (payload.actionType === "kulam" && player.kulamUsed) {
+        return { ok: false, error: "You already used your Kulam potion!" };
+      }
+    }
+
+    room.nightActions.set(player.id, payload);
+    if (
+      (player.role === "manananggal" ||
+        player.role === "tiktik" ||
+        player.role === "sigbin") &&
+      payload.actionType === "kill" &&
+      payload.targetId
+    ) {
+      room.monsterKillVotes[player.id] = payload.targetId;
+    }
+
+    this.broadcast(room);
+    this.checkNightEarlyResolve(room);
+    return { ok: true };
+  }
+
+  private checkNightEarlyResolve(room: InternalRoom): void {
+    if (room.phase !== "night") return;
+    const alivePlayers = room.players.filter((p) => p.alive);
+    const allHumansSubmitted = alivePlayers
+      .filter((p) => !p.isBot && p.connected)
+      .every((p) => room.nightActions.has(p.id));
+    const allBotsSubmitted = alivePlayers
+      .filter((p) => p.isBot)
+      .every((p) => room.nightActions.has(p.id));
+
+    if (allHumansSubmitted && allBotsSubmitted) {
+      this.clearAllTimers(room);
+      // Small dramatic beat (800ms) so the player sees confirmation before Dawn
+      room.phaseTimer = setTimeout(() => this.resolveNight(room), 800);
+    }
+  }
+
+  private resolveNight(room: InternalRoom): void {
+    if (room.phase !== "night") return;
+    this.clearAllTimers(room);
+
+    // Track visits for Marites: targetId -> Set of visitor playerIds
+    const visits = new Map<string, Set<string>>();
+    const recordVisit = (visitorId: string, targetId: string | null) => {
+      if (!targetId || visitorId === targetId) return;
+      const set = visits.get(targetId) ?? new Set<string>();
+      set.add(visitorId);
+      visits.set(targetId, set);
+    };
+
+    // Reset bot last-night save flags
+    for (const mem of room.botMemories.values()) {
+      mem.albularyoSavedLastNight = null;
+    }
+
+    // 1. Sigbin roleblock
+    let blockedPlayerId: string | null = null;
+    const sigbin = room.players.find((p) => p.alive && p.role === "sigbin");
+    if (sigbin) {
+      const sigAction = room.nightActions.get(sigbin.id);
+      if (sigAction?.actionType === "block" && sigAction.targetId) {
+        blockedPlayerId = sigAction.targetId;
+        recordVisit(sigbin.id, blockedPlayerId);
+        this.addPrivateNote(room, blockedPlayerId, {
+          night: room.dayNumber,
+          title: "Sabotaged by a Sigbin!",
+          message:
+            "A bizarre backward-walking creature scrambled your ritual last night. Your night power failed!",
+          tone: "warning",
+        });
+      }
+    }
+
+    const protectedByGarlic = new Set<string>();
+    const protectedByLunas = new Set<string>();
+    let albularyoActor: Player | null = null;
+    let albularyoTargetId: string | null = null;
+
+    // 2. Albularyo protection
+    const albularyo = room.players.find((p) => p.alive && p.role === "albularyo");
+    if (albularyo && albularyo.id !== blockedPlayerId) {
+      const act = room.nightActions.get(albularyo.id);
+      if (act?.actionType === "protect" && act.targetId) {
+        protectedByGarlic.add(act.targetId);
+        albularyo.lastProtectedId = act.targetId;
+        albularyoActor = albularyo;
+        albularyoTargetId = act.targetId;
+        recordVisit(albularyo.id, act.targetId);
+      } else {
+        albularyo.lastProtectedId = null;
+      }
+    }
+
+    // 3. Mangkukulam Lunas (save) or Kulam (curse)
+    let kulamVictimId: string | null = null;
+    const witch = room.players.find((p) => p.alive && p.role === "mangkukulam");
+    if (witch && witch.id !== blockedPlayerId) {
+      const act = room.nightActions.get(witch.id);
+      if (act?.actionType === "lunas" && act.targetId && !witch.lunasUsed) {
+        protectedByLunas.add(act.targetId);
+        witch.lunasUsed = true;
+        recordVisit(witch.id, act.targetId);
+        const target = room.players.find((p) => p.id === act.targetId);
+        this.addPrivateNote(room, witch.id, {
+          night: room.dayNumber,
+          title: "Lunas Elixir Used",
+          message: `You blessed ${target?.name ?? "a villager"} with your one-time Lunas elixir.`,
+          tone: "success",
+        });
+      } else if (act?.actionType === "kulam" && act.targetId && !witch.kulamUsed) {
+        kulamVictimId = act.targetId;
+        witch.kulamUsed = true;
+        recordVisit(witch.id, act.targetId);
+        const target = room.players.find((p) => p.id === act.targetId);
+        this.addPrivateNote(room, witch.id, {
+          night: room.dayNumber,
+          title: "Kulam Curse Cast",
+          message: `You secretly cast your one-time Kulam curse on ${target?.name ?? "your target"}.`,
+          tone: "danger",
+        });
+      }
+    }
+
+    // 4. Monster Kill tally
+    const aliveMonsters = room.players.filter((p) => p.alive && isMonsterRole(p.role));
+    const killTally = new Map<string, number>();
+    for (const m of aliveMonsters) {
+      if (m.id === blockedPlayerId) continue;
+      const votedTarget = room.monsterKillVotes[m.id];
+      if (votedTarget) {
+        const targetPlayer = room.players.find((p) => p.id === votedTarget && p.alive);
+        if (targetPlayer && !isMonsterRole(targetPlayer.role)) {
+          killTally.set(votedTarget, (killTally.get(votedTarget) ?? 0) + 1);
+        }
+      }
+    }
+
+    let monsterVictimId: string | null = null;
+    if (killTally.size > 0) {
+      let maxVotes = 0;
+      let topTargets: string[] = [];
+      for (const [tid, count] of killTally.entries()) {
+        if (count > maxVotes) {
+          maxVotes = count;
+          topTargets = [tid];
+        } else if (count === maxVotes) {
+          topTargets.push(tid);
+        }
+      }
+      monsterVictimId = pickRandom(topTargets);
+    }
+
+    // Primary killer visits the victim
+    const primaryKiller =
+      aliveMonsters.find((m) => m.role === "manananggal") ??
+      aliveMonsters.find((m) => m.role === "tiktik") ??
+      aliveMonsters[0];
+    if (primaryKiller && monsterVictimId) {
+      recordVisit(primaryKiller.id, monsterVictimId);
+    }
+
+    // 5. Babaylan Tawas inspection
+    const babaylan = room.players.find((p) => p.alive && p.role === "babaylan");
+    if (babaylan && babaylan.id !== blockedPlayerId) {
+      const act = room.nightActions.get(babaylan.id);
+      if (act?.actionType === "inspect" && act.targetId) {
+        const target = room.players.find((p) => p.id === act.targetId);
+        if (target) {
+          recordVisit(babaylan.id, target.id);
+          const readsMonster =
+            isMonsterRole(target.role) && target.role !== "tiktik";
+          this.addPrivateNote(room, babaylan.id, {
+            night: room.dayNumber,
+            title: `Tawas Reading: ${target.name}`,
+            message: readsMonster
+              ? `The molten wax twisted into bat wings! ${target.name} radiates a KAMPON NG DILIM (Monster) aura!`
+              : `The wax cooled into a calm bamboo leaf. ${target.name} appears to be TAUMBAYAN (Innocent aura).`,
+            tone: readsMonster ? "danger" : "success",
+          });
+
+          if (babaylan.isBot) {
+            const mem = room.botMemories.get(babaylan.id);
+            if (mem) {
+              if (readsMonster) {
+                mem.knownMonsters.add(target.id);
+                adjustSuspicion(mem, target.id, 80);
+              } else {
+                mem.knownBarrio.add(target.id);
+                adjustSuspicion(mem, target.id, -45);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Marites lookout report
+    const marites = room.players.find((p) => p.alive && p.role === "marites");
+    if (marites && marites.id !== blockedPlayerId) {
+      const act = room.nightActions.get(marites.id);
+      if (act?.actionType === "watch" && act.targetId) {
+        const watched = room.players.find((p) => p.id === act.targetId);
+        if (watched) {
+          const visitorIds = [...(visits.get(watched.id) ?? new Set<string>())].filter(
+            (vid) => vid !== marites.id
+          );
+          const visitors = visitorIds
+            .map((vid) => room.players.find((p) => p.id === vid))
+            .filter((p): p is Player => Boolean(p));
+
+          if (room.currentEvent === "brownout") {
+            this.addPrivateNote(room, marites.id, {
+              night: room.dayNumber,
+              title: `Chismis Report (Brownout): ${watched.name}`,
+              message:
+                visitors.length === 0
+                  ? `Total blackout, but ${watched.name}'s porch stayed completely quiet all night.`
+                  : `Barrio Brownout! You spotted ${visitors.length} shadowy figure${
+                      visitors.length > 1 ? "s" : ""
+                    } creeping around ${watched.name}'s house, but couldn't make out faces!`,
+              tone: visitors.length > 0 ? "warning" : "info",
+            });
+          } else {
+            this.addPrivateNote(room, marites.id, {
+              night: room.dayNumber,
+              title: `Chismis Report: ${watched.name}'s House`,
+              message:
+                visitors.length === 0
+                  ? `You watched ${watched.name}'s capiz window till sunrise—nobody visited at all.`
+                  : `SPOTTED! ${visitors
+                      .map((v) => v.name)
+                      .join(", ")} visited ${watched.name}'s house last night!`,
+              tone: visitors.length > 0 ? "warning" : "info",
+            });
+
+            if (marites.isBot) {
+              const mem = room.botMemories.get(marites.id);
+              if (mem) {
+                mem.maritesSightings.push({
+                  night: room.dayNumber,
+                  watchedId: watched.id,
+                  watchedName: watched.name,
+                  visitors: visitors.map((v) => ({ id: v.id, name: v.name })),
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Resolve deaths & saves
+    const deaths: NightReport["deaths"] = [];
+    let savedCount = 0;
+
+    if (monsterVictimId) {
+      const victim = room.players.find((p) => p.id === monsterVictimId && p.alive);
+      if (victim) {
+        const isSaved =
+          protectedByGarlic.has(victim.id) || protectedByLunas.has(victim.id);
+        if (isSaved) {
+          savedCount += 1;
+          if (albularyoActor && albularyoTargetId === victim.id) {
+            this.addPrivateNote(room, albularyoActor.id, {
+              night: room.dayNumber,
+              title: "Garlic Shield Worked!",
+              message: `Your Ilocos garlic and sacred lana oil repelled a monster attack on ${victim.name} last night!`,
+              tone: "success",
+            });
+            if (albularyoActor.isBot) {
+              const mem = room.botMemories.get(albularyoActor.id);
+              if (mem) {
+                mem.albularyoSavedLastNight = victim.id;
+                mem.knownBarrio.add(victim.id);
+              }
+            }
+          }
+        } else {
+          victim.alive = false;
+          victim.eliminatedOnDay = room.dayNumber;
+          victim.eliminatedBy = "Kampon ng Dilim";
+          deaths.push({
+            playerId: victim.id,
+            playerName: victim.name,
+            role: room.settings.revealRoleOnDeath ? victim.role : null,
+            cause: "Attacked by Kampon ng Dilim",
+          });
+        }
+      }
+    }
+
+    if (kulamVictimId && kulamVictimId !== monsterVictimId) {
+      const victim = room.players.find((p) => p.id === kulamVictimId && p.alive);
+      if (victim) {
+        if (protectedByLunas.has(victim.id)) {
+          savedCount += 1;
+        } else {
+          victim.alive = false;
+          victim.eliminatedOnDay = room.dayNumber;
+          victim.eliminatedBy = "Mangkukulam's Kulam";
+          deaths.push({
+            playerId: victim.id,
+            playerName: victim.name,
+            role: room.settings.revealRoleOnDeath ? victim.role : null,
+            cause: "Struck by a midnight Kulam curse",
+          });
+        }
+      }
+    }
+
+    // Check if Barangay Tanod died tonight
+    const fallenTanod = deaths
+      .map((d) => room.players.find((p) => p.id === d.playerId))
+      .find((p) => p?.role === "tanod");
+    if (fallenTanod) {
+      room.pendingTanodId = fallenTanod.id;
+      room.afterTanodPhase = "day_discussion";
+    }
+
+    // Update Marites bot suspicion if their watched target died!
+    if (marites?.isBot) {
+      const mem = room.botMemories.get(marites.id);
+      const latest = mem?.maritesSightings[mem.maritesSightings.length - 1];
+      if (mem && latest && latest.night === room.dayNumber) {
+        if (deaths.some((d) => d.playerId === latest.watchedId)) {
+          for (const v of latest.visitors) {
+            adjustSuspicion(mem, v.id, 65);
+          }
+        }
+      }
+    }
+
+    let headline = getPeacefulDawnHeadline();
+    let subtext =
+      savedCount > 0
+        ? "A protective ward deflected an attack in the dark!"
+        : "The roosters crow across a calm Barangay Takipsilim.";
+
+    if (deaths.length === 1) {
+      const d = deaths[0];
+      headline = d.cause.includes("Kulam")
+        ? getKulamDeathHeadline(d.playerName)
+        : getMonsterDeathHeadline(d.playerName);
+      subtext = d.role
+        ? `${d.playerName} was revealed to be the ${ROLES[d.role].name}.`
+        : "Their secret identity faded with the morning mist.";
+    } else if (deaths.length > 1) {
+      headline = `Chaos at Dawn! ${deaths
+        .map((d) => d.playerName)
+        .join(" and ")} did not survive the night!`;
+      subtext = "Both monsters and dark curses were busy before sunrise.";
+    }
+
+    room.lastNightReport = {
+      nightNumber: room.dayNumber,
+      event: room.currentEvent,
+      headline,
+      subtext,
+      deaths,
+      savedCount,
+    };
+
+    this.addSystemMessage(room, `DAWN (Day ${room.dayNumber}): ${headline}`);
+
+    // Enter Dawn recap screen
+    room.phase = "dawn";
+    for (const p of room.players) {
+      p.readyForNext = p.isBot;
+    }
+    const dawnMs = 8_000;
+    room.phaseEndsAt = Date.now() + dawnMs;
+    this.broadcast(room);
+
+    room.phaseTimer = setTimeout(() => this.proceedAfterDawn(room), dawnMs);
+  }
+
+  private proceedAfterDawn(room: InternalRoom): void {
+    if (room.phase !== "dawn") return;
+    this.clearPhaseTimer(room);
+
+    if (room.pendingTanodId) {
+      this.startTanodRevenge(room);
+      return;
+    }
+
+    if (this.checkAndApplyWinner(room)) return;
+    this.startDayDiscussion(room);
+  }
+
+  private startTanodRevenge(room: InternalRoom): void {
+    this.clearAllTimers(room);
+    const tanod = room.players.find((p) => p.id === room.pendingTanodId);
+    if (!tanod) {
+      if (!this.checkAndApplyWinner(room)) {
+        if (room.afterTanodPhase === "night") this.startNight(room);
+        else this.startDayDiscussion(room);
+      }
+      return;
+    }
+
+    room.phase = "tanod_revenge";
+    const durationMs = 15_000;
+    room.phaseEndsAt = Date.now() + durationMs;
+
+    this.addSystemMessage(
+      room,
+      `LAST STAND! ${tanod.name} was the Barangay Tanod! They raise their buntot pagi stingray whip to drag 1 suspect down with them!`
+    );
+    this.broadcast(room);
+
+    if (tanod.isBot) {
+      this.scheduleBotTimer(
+        room,
+        () => {
+          if (room.phase !== "tanod_revenge") return;
+          const mem = room.botMemories.get(tanod.id) ?? createBotMemory();
+          const targetId = pickBotTanodRevenge(tanod, room.players, mem);
+          this.resolveTanodRevengeInternal(room, targetId);
+        },
+        3000
+      );
+    } else {
+      room.phaseTimer = setTimeout(() => {
+        this.resolveTanodRevengeInternal(room, null);
+      }, durationMs);
+    }
+  }
+
+  public submitTanodRevenge(
+    roomCode: string,
+    playerId: string,
+    targetId: string | null
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room || room.phase !== "tanod_revenge") {
+      return { ok: false, error: "No active Tanod Last Stand." };
+    }
+    if (room.pendingTanodId !== playerId) {
+      return { ok: false, error: "Only the fallen Barangay Tanod can swing the whip!" };
+    }
+    this.resolveTanodRevengeInternal(room, targetId);
+    return { ok: true };
+  }
+
+  private resolveTanodRevengeInternal(
+    room: InternalRoom,
+    targetId: string | null
+  ): void {
+    this.clearAllTimers(room);
+    const tanod = room.players.find((p) => p.id === room.pendingTanodId);
+    const nextPhase = room.afterTanodPhase ?? "day_discussion";
+    room.pendingTanodId = null;
+    room.afterTanodPhase = null;
+
+    if (targetId) {
+      const target = room.players.find((p) => p.id === targetId && p.alive);
+      if (target) {
+        target.alive = false;
+        target.eliminatedOnDay = room.dayNumber;
+        target.eliminatedBy = `${tanod?.name ?? "Barangay Tanod"}'s Buntot Pagi`;
+        const roleSuffix =
+          room.settings.revealRoleOnDeath && target.role
+            ? ` They were the ${ROLES[target.role].name}!`
+            : "";
+        this.addSystemMessage(
+          room,
+          `CRACK! ${tanod?.name ?? "The Tanod"}'s buntot pagi caught ${target.name} on the way out!${roleSuffix}`
+        );
+      }
+    } else {
+      this.addSystemMessage(
+        room,
+        `${tanod?.name ?? "The Tanod"} dropped their whistle before swinging—nobody else fell.`
+      );
+    }
+
+    if (this.checkAndApplyWinner(room)) return;
+
+    if (nextPhase === "night") {
+      this.startNight(room);
+    } else {
+      this.startDayDiscussion(room);
+    }
+  }
+
+  private startDayDiscussion(room: InternalRoom): void {
+    this.clearAllTimers(room);
+    room.phase = "day_discussion";
+    room.readyToSkipIds.clear();
+    const durationMs = room.settings.discussionDurationSec * 1000;
+    room.phaseEndsAt = Date.now() + durationMs;
+
+    this.addSystemMessage(
+      room,
+      `Barrio Town Hall (Day ${room.dayNumber}): Share your clues, interrogate suspects, and click "Ready to Vote" when prepared!`
+    );
+
+    // Reset per-day bot speech counters
+    for (const mem of room.botMemories.values()) {
+      mem.spokenThisDay = 0;
+    }
+
+    // Schedule smart bot discussion messages
+    const aliveBots = shuffle(room.players.filter((p) => p.isBot && p.alive));
+    const recentDeaths = room.lastNightReport?.deaths ?? [];
+
+    // Prioritize Babaylan / Marites bots who have hot intel to speak earlier
+    aliveBots.sort((a, b) => {
+      const aHot = a.role === "babaylan" || a.role === "marites" ? -1 : 0;
+      const bHot = b.role === "babaylan" || b.role === "marites" ? -1 : 0;
+      return aHot - bHot;
+    });
+
+    const speakers = aliveBots.slice(0, Math.min(aliveBots.length, 6));
+    speakers.forEach((bot, idx) => {
+      const delay = 2200 + idx * 4200 + Math.floor(Math.random() * 1800);
+      if (delay >= durationMs - 2000) return;
+
+      this.scheduleBotTimer(
+        room,
+        () => {
+          if (room.phase !== "day_discussion" || !bot.alive) return;
+          const mem = room.botMemories.get(bot.id) ?? createBotMemory();
+          const line = generateBotDayLine(
+            bot,
+            room.players,
+            mem,
+            room.dayNumber,
+            recentDeaths
+          );
+          if (!line) return;
+          mem.spokenThisDay += 1;
+
+          room.publicMessages.push({
+            id: uid(),
+            senderId: bot.id,
+            senderName: bot.name,
+            senderIsBot: true,
+            channel: "public",
+            text: line.text,
+            timestamp: Date.now(),
+          });
+
+          // Other bots hear accusations and adjust suspicion!
+          if (line.accusedId) {
+            for (const other of room.players) {
+              if (!other.isBot || !other.alive || other.id === bot.id) continue;
+              const oMem = room.botMemories.get(other.id);
+              if (!oMem) continue;
+              const weight =
+                bot.role === "babaylan" || bot.role === "marites" ? 28 : 12;
+              adjustSuspicion(oMem, line.accusedId, weight);
+            }
+          }
+          if (line.clearedId) {
+            for (const other of room.players) {
+              if (!other.isBot || !other.alive || other.id === bot.id) continue;
+              const oMem = room.botMemories.get(other.id);
+              if (!oMem) continue;
+              adjustSuspicion(oMem, line.clearedId, -18);
+            }
+          }
+
+          this.broadcast(room);
+        },
+        delay
+      );
+    });
+
+    this.broadcast(room);
+    room.phaseTimer = setTimeout(() => this.startDayVote(room), durationMs);
+  }
+
+  public sendChat(
+    roomCode: string,
+    playerId: string,
+    text: string,
+    channel: "public" | "monsters"
+  ): void {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return;
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) return;
+
+    const cleaned = text.trim().slice(0, 260);
+    if (!cleaned) return;
+
+    if (channel === "monsters") {
+      if (!isMonsterRole(player.role) || !player.alive) return;
+      room.monsterMessages.push({
+        id: uid(),
+        senderId: player.id,
+        senderName: player.name,
+        senderIsBot: false,
+        channel: "monsters",
+        text: cleaned,
+        timestamp: Date.now(),
+      });
+      this.broadcast(room);
+      return;
+    }
+
+    // Public chat allowed in lobby, day_discussion, day_vote, game_over (alive only during game)
+    if (
+      room.phase !== "lobby" &&
+      room.phase !== "game_over" &&
+      !player.alive
+    ) {
+      return;
+    }
+    if (room.phase === "night" || room.phase === "role_reveal") {
+      return;
+    }
+
+    room.publicMessages.push({
+      id: uid(),
+      senderId: player.id,
+      senderName: player.name,
+      senderIsBot: false,
+      channel: "public",
+      text: cleaned,
+      timestamp: Date.now(),
+    });
+    if (room.publicMessages.length > 150) room.publicMessages.shift();
+    this.broadcast(room);
+
+    // If during Day Discussion and a human mentions a bot by name, let that bot react!
+    if (room.phase === "day_discussion") {
+      const lower = cleaned.toLowerCase();
+      const mentionedBot = room.players.find(
+        (p) =>
+          p.isBot &&
+          p.alive &&
+          lower.includes(p.name.toLowerCase().split(" ").pop() ?? p.name.toLowerCase())
+      );
+
+      const soundsAccusatory =
+        /sus|monster|aswang|manananggal|tiktik|sigbin|vote|kill|liar|guilty|caught|saw|evil/.test(
+          lower
+        );
+
+      if (mentionedBot) {
+        const mem = room.botMemories.get(mentionedBot.id);
+        if (mem && mem.spokenThisDay < 3) {
+          mem.spokenThisDay += 1;
+          if (soundsAccusatory) {
+            adjustSuspicion(mem, player.id, 18);
+            // Nearby barrio bots also take note
+            for (const other of room.players) {
+              if (other.isBot && other.alive && other.id !== mentionedBot.id) {
+                const oMem = room.botMemories.get(other.id);
+                if (oMem) adjustSuspicion(oMem, mentionedBot.id, 14);
+              }
+            }
+          }
+
+          this.scheduleBotTimer(
+            room,
+            () => {
+              if (room.phase !== "day_discussion" || !mentionedBot.alive) return;
+              room.publicMessages.push({
+                id: uid(),
+                senderId: mentionedBot.id,
+                senderName: mentionedBot.name,
+                senderIsBot: true,
+                channel: "public",
+                text: generateBotReplyToMention(mentionedBot, player.name, cleaned),
+                timestamp: Date.now(),
+              });
+              this.broadcast(room);
+            },
+            1400 + Math.floor(Math.random() * 1400)
+          );
+        }
+      }
+    }
+  }
+
+  private startDayVote(room: InternalRoom): void {
+    this.clearAllTimers(room);
+    room.phase = "day_vote";
+    room.dayVotes = {};
+    room.readyToSkipIds.clear();
+    const durationMs = room.settings.voteDurationSec * 1000;
+    room.phaseEndsAt = Date.now() + durationMs;
+
+    this.addSystemMessage(
+      room,
+      `BARRIO TRIAL (Day ${room.dayNumber}): Cast your vote to banish 1 suspect—or Skip Banishment!`
+    );
+
+    const aliveBots = room.players.filter((p) => p.isBot && p.alive);
+    aliveBots.forEach((bot, idx) => {
+      const delay = 1400 + idx * 500 + Math.floor(Math.random() * 900);
+      this.scheduleBotTimer(
+        room,
+        () => {
+          if (room.phase !== "day_vote" || !bot.alive) return;
+          const mem = room.botMemories.get(bot.id) ?? createBotMemory();
+          room.dayVotes[bot.id] = pickBotDayVote(
+            bot,
+            room.players,
+            mem,
+            room.dayNumber
+          );
+          this.broadcast(room);
+          this.checkVoteEarlyResolve(room);
+        },
+        delay
+      );
+    });
+
+    this.broadcast(room);
+    room.phaseTimer = setTimeout(() => this.resolveDayVote(room), durationMs);
+  }
+
+  public submitDayVote(
+    roomCode: string,
+    playerId: string,
+    targetId: string
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room || room.phase !== "day_vote") {
+      return { ok: false, error: "Voting is not currently open." };
+    }
+    const player = room.players.find((p) => p.id === playerId && p.alive);
+    if (!player) return { ok: false, error: "Only living players can vote." };
+
+    if (targetId !== "SKIP") {
+      const target = room.players.find((p) => p.id === targetId && p.alive);
+      if (!target) return { ok: false, error: "Invalid vote target." };
+    }
+
+    room.dayVotes[player.id] = targetId;
+    this.broadcast(room);
+    this.checkVoteEarlyResolve(room);
+    return { ok: true };
+  }
+
+  private checkVoteEarlyResolve(room: InternalRoom): void {
+    if (room.phase !== "day_vote") return;
+    const alive = room.players.filter((p) => p.alive);
+    const allHumansVoted = alive
+      .filter((p) => !p.isBot && p.connected)
+      .every((p) => Boolean(room.dayVotes[p.id]));
+    const allBotsVoted = alive
+      .filter((p) => p.isBot)
+      .every((p) => Boolean(room.dayVotes[p.id]));
+
+    if (allHumansVoted && allBotsVoted) {
+      this.clearAllTimers(room);
+      room.phaseTimer = setTimeout(() => this.resolveDayVote(room), 1100);
+    }
+  }
+
+  private resolveDayVote(room: InternalRoom): void {
+    if (room.phase !== "day_vote") return;
+    this.clearAllTimers(room);
+
+    const tally = new Map<string, number>();
+    for (const targetId of Object.values(room.dayVotes)) {
+      tally.set(targetId, (tally.get(targetId) ?? 0) + 1);
+    }
+
+    let topVotes = 0;
+    let leaders: string[] = [];
+    for (const [tid, count] of tally.entries()) {
+      if (count > topVotes) {
+        topVotes = count;
+        leaders = [tid];
+      } else if (count === topVotes) {
+        leaders.push(tid);
+      }
+    }
+
+    // Tie or Skip wins or nobody voted
+    if (leaders.length !== 1 || leaders[0] === "SKIP") {
+      this.addSystemMessage(room, getTieVoteLine());
+      this.broadcast(room);
+      room.phaseTimer = setTimeout(() => this.startNight(room), 3000);
+      return;
+    }
+
+    const banished = room.players.find((p) => p.id === leaders[0] && p.alive);
+    if (!banished) {
+      this.startNight(room);
+      return;
+    }
+
+    banished.alive = false;
+    banished.eliminatedOnDay = room.dayNumber;
+    banished.eliminatedBy = "Banished by Barrio Vote";
+
+    const roleReveal =
+      room.settings.revealRoleOnDeath && banished.role
+        ? ` They were the ${ROLES[banished.role].name}!`
+        : "";
+    this.addSystemMessage(room, `${getBanishLine(banished.name)}${roleReveal}`);
+
+    // Instant Tikbalang Trickster victory!
+    if (banished.role === "tikbalang") {
+      room.winner = {
+        faction: "tikbalang",
+        title: `${banished.name} (Tikbalang) Fooled Everyone!`,
+        subtitle:
+          "HAHA! You banished the horse-headed trickster! Turn your shirts inside out—the Tikbalang steals the solo victory!",
+        winnerIds: [banished.id],
+      };
+      room.phase = "game_over";
+      room.phaseEndsAt = null;
+      this.addSystemMessage(room, room.winner.subtitle);
+      this.broadcast(room);
+      return;
+    }
+
+    // Barangay Tanod Last Stand!
+    if (banished.role === "tanod") {
+      room.pendingTanodId = banished.id;
+      room.afterTanodPhase = "night";
+      this.broadcast(room);
+      room.phaseTimer = setTimeout(() => this.startTanodRevenge(room), 2000);
+      return;
+    }
+
+    if (this.checkAndApplyWinner(room)) return;
+
+    this.broadcast(room);
+    room.phaseTimer = setTimeout(() => this.startNight(room), 3000);
+  }
+
+  private checkAndApplyWinner(room: InternalRoom): boolean {
+    const alive = room.players.filter((p) => p.alive);
+    const aliveMonsters = alive.filter((p) => isMonsterRole(p.role));
+    const aliveNonMonsters = alive.filter((p) => !isMonsterRole(p.role));
+
+    if (aliveMonsters.length === 0) {
+      const winnerIds = room.players
+        .filter((p) => !isMonsterRole(p.role) && p.role !== "tikbalang")
+        .map((p) => p.id);
+      room.winner = {
+        faction: "barrio",
+        title: "Taumbayan (The Barrio) Wins!",
+        subtitle:
+          "The sun rises safely over Barangay Takipsilim! Break out the hot pandesal—every monster has been banished!",
+        winnerIds,
+      };
+      room.phase = "game_over";
+      room.phaseEndsAt = null;
+      this.clearAllTimers(room);
+      this.addSystemMessage(room, room.winner.subtitle);
+      this.broadcast(room);
+      return true;
+    }
+
+    if (aliveMonsters.length >= aliveNonMonsters.length) {
+      const winnerIds = room.players
+        .filter((p) => isMonsterRole(p.role))
+        .map((p) => p.id);
+      room.winner = {
+        faction: "monsters",
+        title: "Kampon ng Dilim Wins!",
+        subtitle:
+          "Darkness swallows Barangay Takipsilim! The Manananggal and friends now run the sari-sari store after midnight.",
+        winnerIds,
+      };
+      room.phase = "game_over";
+      room.phaseEndsAt = null;
+      this.clearAllTimers(room);
+      this.addSystemMessage(room, room.winner.subtitle);
+      this.broadcast(room);
+      return true;
+    }
+
+    return false;
+  }
+}

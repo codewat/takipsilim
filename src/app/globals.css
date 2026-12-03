@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #070914;
+    color: #f3f4f8;
+    min-height: 100%;
+    overflow-x: hidden;
+  }
+}
+
+.twilight-bg {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(56, 214, 180, 0.12), transparent 36%),
+    radial-gradient(circle at 82% 16%, rgba(217, 56, 72, 0.14), transparent 38%),
+    radial-gradient(circle at 50% 85%, rgba(247, 197, 82, 0.08), transparent 45%),
+    linear-gradient(180deg, #070914 0%, #0d1126 50%, #090c1b 100%);
+}
+
+.night-bg {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(217, 56, 72, 0.16), transparent 45%),
+    radial-gradient(circle at 15% 60%, rgba(79, 70, 229, 0.12), transparent 40%),
+    linear-gradient(180deg, #05060f 0%, #0a0d1f 60%, #070814 100%);
+}
+
+.dawn-bg {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(247, 197, 82, 0.2), transparent 50%),
+    radial-gradient(circle at 80% 40%, rgba(217, 56, 72, 0.12), transparent 40%),
+    linear-gradient(180deg, #131126 0%, #1a1530 50%, #0c0e1e 100%);
+}
+
+.tarot-frame {
+  box-shadow:
+    0 0 0 1px rgba(247, 197, 82, 0.35),
+    0 20px 50px -15px rgba(0, 0, 0, 0.8),
+    inset 0 0 24px rgba(247, 197, 82, 0.08);
+}
+
+/* Subtle custom scrollbars for chat */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(13, 17, 38, 0.4);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(247, 197, 82, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(247, 197, 82, 0.45);
+}

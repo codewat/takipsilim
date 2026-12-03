@@ -1,0 +1,1165 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { EVENT_INFO } from "@/lib/game/narration";
+import { isMonsterRole, ROLES } from "@/lib/game/roles";
+import type {
+  ClientGameState,
+  NightActionPayload,
+} from "@/lib/game/types";
+import {
+  isSfxMuted,
+  playDawnSfx,
+  playNightfallSfx,
+  playVictorySfx,
+  playVoteSfx,
+  setSfxMuted,
+} from "@/lib/sfx";
+import { RoleCard } from "./RoleCard";
+import {
+  BookOpen,
+  Bot,
+  Check,
+  Clock,
+  Crown,
+  Flame,
+  Gavel,
+  Ghost,
+  LogOut,
+  MessageSquare,
+  Moon,
+  RotateCcw,
+  ScrollText,
+  Send,
+  Skull,
+  Sparkles,
+  Sun,
+  Trophy,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from "lucide-react";
+
+interface GameBoardProps {
+  state: ClientGameState;
+  onReady: () => void;
+  onNightAction: (action: NightActionPayload) => void;
+  onVote: (targetId: string) => void;
+  onTanodRevenge: (targetId: string | null) => void;
+  onSendChat: (text: string, channel: "public" | "monsters") => void;
+  onReturnLobby: () => void;
+  onLeaveRoom: () => void;
+  onOpenGuide: () => void;
+  errorMsg: string | null;
+}
+
+function useCountdown(endsAt: number | null): number {
+  const [remaining, setRemaining] = useState(0);
+  useEffect(() => {
+    if (!endsAt) {
+      setRemaining(0);
+      return;
+    }
+    const update = () => {
+      setRemaining(Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)));
+    };
+    update();
+    const id = setInterval(update, 250);
+    return () => clearInterval(id);
+  }, [endsAt]);
+  return remaining;
+}
+
+export function GameBoard({
+  state,
+  onReady,
+  onNightAction,
+  onVote,
+  onTanodRevenge,
+  onSendChat,
+  onReturnLobby,
+  onLeaveRoom,
+  onOpenGuide,
+  errorMsg,
+}: GameBoardProps) {
+  const secondsLeft = useCountdown(state.phaseEndsAt);
+  const [muted, setMuted] = useState(false);
+  const [showMyCard, setShowMyCard] = useState(false);
+  const [chatTab, setChatTab] = useState<"public" | "monsters">("public");
+  const [chatInput, setChatInput] = useState("");
+  const [witchChoice, setWitchChoice] = useState<"lunas" | "kulam">("lunas");
+  const prevPhaseRef = useRef(state.phase);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const selfPlayer = state.players.find((p) => p.id === state.selfId);
+  const isHost = Boolean(selfPlayer?.isHost);
+  const selfRoleDef = state.selfRole ? ROLES[state.selfRole] : null;
+  const selfIsMonster = isMonsterRole(state.selfRole);
+
+  // Play subtle phase SFX on phase transitions
+  useEffect(() => {
+    if (prevPhaseRef.current !== state.phase) {
+      if (state.phase === "night") {
+        playNightfallSfx();
+        if (selfIsMonster && state.selfAlive) {
+          setChatTab("monsters");
+        }
+      } else if (state.phase === "dawn") {
+        playDawnSfx();
+        setChatTab("public");
+      } else if (state.phase === "day_vote") {
+        playVoteSfx();
+      } else if (state.phase === "game_over") {
+        playVictorySfx();
+        setChatTab("public");
+      }
+      prevPhaseRef.current = state.phase;
+    }
+  }, [state.phase, selfIsMonster, state.selfAlive]);
+
+  // Auto-scroll chat
+  const activeMessages =
+    chatTab === "monsters" ? state.monsterMessages : state.publicMessages;
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [activeMessages.length, chatTab]);
+
+  // Sync mute state
+  const toggleMute = () => {
+    const next = !isSfxMuted();
+    setSfxMuted(next);
+    setMuted(next);
+  };
+
+  const voteCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const targetId of Object.values(state.dayVotes)) {
+      map[targetId] = (map[targetId] ?? 0) + 1;
+    }
+    return map;
+  }, [state.dayVotes]);
+
+  const monsterVoteCounts = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const [mId, tId] of Object.entries(state.monsterKillVotes)) {
+      const mName = state.players.find((p) => p.id === mId)?.name ?? "Monster";
+      map[tId] = [...(map[tId] ?? []), mName];
+    }
+    return map;
+  }, [state.monsterKillVotes, state.players]);
+
+  const handleChatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    onSendChat(chatInput, chatTab);
+    setChatInput("");
+  };
+
+  const canSendInCurrentTab = useMemo(() => {
+    if (chatTab === "monsters") {
+      return selfIsMonster && state.selfAlive && state.phase !== "game_over";
+    }
+    if (state.phase === "game_over") return true;
+    if (state.phase === "day_discussion" || state.phase === "day_vote") {
+      return state.selfAlive;
+    }
+    return false;
+  }, [chatTab, selfIsMonster, state.selfAlive, state.phase]);
+
+  // Helper for night action buttons
+  const handleSelectNightTarget = (targetId: string) => {
+    if (!state.selfRole || !state.selfAlive) return;
+    switch (state.selfRole) {
+      case "manananggal":
+      case "tiktik":
+        onNightAction({ actionType: "kill", targetId });
+        break;
+      case "sigbin":
+        onNightAction({ actionType: "block", targetId });
+        break;
+      case "babaylan":
+        onNightAction({ actionType: "inspect", targetId });
+        break;
+      case "albularyo":
+        onNightAction({ actionType: "protect", targetId });
+        break;
+      case "marites":
+        onNightAction({ actionType: "watch", targetId });
+        break;
+      case "mangkukulam":
+        onNightAction({ actionType: witchChoice, targetId });
+        break;
+      default:
+        break;
+    }
+  };
+
+  const phaseMeta = useMemo(() => {
+    switch (state.phase) {
+      case "role_reveal":
+        return {
+          label: "Secret Identity",
+          icon: Sparkles,
+          tone: "border-lantern-400/40 bg-lantern-400/15 text-lantern-300",
+        };
+      case "night":
+        return {
+          label: `Night ${state.dayNumber}`,
+          icon: Moon,
+          tone: "border-indigo-400/40 bg-indigo-500/20 text-indigo-200",
+        };
+      case "dawn":
+        return {
+          label: `Dawn — Day ${state.dayNumber}`,
+          icon: Sun,
+          tone: "border-amber-400/40 bg-amber-500/20 text-amber-200",
+        };
+      case "tanod_revenge":
+        return {
+          label: "Tanod Last Stand!",
+          icon: Zap,
+          tone: "border-rose-400/50 bg-rose-500/25 text-rose-200",
+        };
+      case "day_discussion":
+        return {
+          label: `Town Hall — Day ${state.dayNumber}`,
+          icon: MessageSquare,
+          tone: "border-mystic-400/40 bg-mystic-500/20 text-emerald-200",
+        };
+      case "day_vote":
+        return {
+          label: `Barrio Trial — Day ${state.dayNumber}`,
+          icon: Gavel,
+          tone: "border-rose-400/45 bg-rose-500/20 text-rose-200",
+        };
+      case "game_over":
+        return {
+          label: "Match Over",
+          icon: Trophy,
+          tone: "border-lantern-400/50 bg-lantern-400/20 text-lantern-300",
+        };
+      default:
+        return {
+          label: "Lobby",
+          icon: Moon,
+          tone: "border-white/20 bg-white/10 text-white",
+        };
+    }
+  }, [state.phase, state.dayNumber]);
+
+  const PhaseIcon = phaseMeta.icon;
+  const bgClass =
+    state.phase === "night"
+      ? "night-bg"
+      : state.phase === "dawn"
+        ? "dawn-bg"
+        : "twilight-bg";
+
+  const alivePlayers = state.players.filter((p) => p.alive);
+  const deadPlayers = state.players.filter((p) => !p.alive);
+
+  return (
+    <div className={`min-h-screen ${bgClass} transition-colors duration-700`}>
+      {/* Sticky Top HUD */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-twilight-950/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+          <div className="flex items-center gap-2.5">
+            <span className="font-display text-base font-extrabold tracking-widest text-lantern-300 sm:text-lg">
+              TAKIPSILIM
+            </span>
+            <span className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-xs text-slate-300">
+              {state.roomCode}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-bold ${phaseMeta.tone}`}
+            >
+              <PhaseIcon className="h-3.5 w-3.5" />
+              {phaseMeta.label}
+            </span>
+            {state.phaseEndsAt && secondsLeft > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-twilight-900 px-2.5 py-0.5 font-mono text-xs font-bold text-lantern-300">
+                <Clock className="h-3.5 w-3.5" />
+                {secondsLeft}s
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {selfRoleDef && (
+              <button
+                type="button"
+                onClick={() => setShowMyCard(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-lantern-400/40 bg-lantern-400/15 px-3 py-1.5 text-xs font-bold text-lantern-300 transition hover:bg-lantern-400/25"
+              >
+                <img
+                  src={selfRoleDef.image}
+                  alt={selfRoleDef.name}
+                  className="h-4 w-4 rounded-full object-cover"
+                />
+                <span className="hidden sm:inline">{selfRoleDef.name}</span>
+                <span className="sm:hidden">My Card</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              title="Creature Field Guide"
+            >
+              <BookOpen className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              title={muted ? "Unmute SFX" : "Mute SFX"}
+            >
+              {muted ? (
+                <VolumeX className="h-4 w-4 text-rose-300" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-200"
+              title="Leave Room"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Layout */}
+      <main className="mx-auto max-w-7xl px-3 py-4 sm:px-5 sm:py-6">
+        {errorMsg && (
+          <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-medium text-rose-200">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Special Barrio Event Banner */}
+        {state.currentEvent !== "calm" &&
+          (state.phase === "night" || state.phase === "dawn") && (
+            <div className="mb-4 flex items-center gap-3 rounded-xl border border-lantern-400/35 bg-lantern-500/10 px-4 py-2.5 text-xs text-lantern-200">
+              <Sparkles className="h-4 w-4 shrink-0 text-lantern-400" />
+              <div>
+                <strong className="uppercase tracking-wider text-lantern-300">
+                  {EVENT_INFO[state.currentEvent].name}:
+                </strong>{" "}
+                {EVENT_INFO[state.currentEvent].desc}
+              </div>
+            </div>
+          )}
+
+        {/* ROLE REVEAL FULL FOCUS */}
+        {state.phase === "role_reveal" && state.selfRole && (
+          <div className="mx-auto max-w-xl space-y-5 py-2 text-center">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.3em] text-lantern-400">
+                Keep Your Screen Secret
+              </p>
+              <h2 className="mt-1 font-display text-2xl font-bold text-white sm:text-3xl">
+                Your Role in Barangay Takipsilim
+              </h2>
+            </div>
+
+            <RoleCard roleId={state.selfRole} />
+
+            {selfIsMonster && state.monsterTeammates.length > 0 && (
+              <div className="rounded-xl border border-blood-500/40 bg-blood-600/15 p-3.5 text-xs text-rose-200">
+                <p className="font-bold uppercase tracking-wider text-rose-300">
+                  Fellow Kampon ng Dilim
+                </p>
+                <p className="mt-1">
+                  {state.monsterTeammates
+                    .map((id) => {
+                      const p = state.players.find((pl) => pl.id === id);
+                      if (!p) return "";
+                      const rName = p.revealedRole ? ROLES[p.revealedRole].name : "Monster";
+                      return `${p.name} (${rName})`;
+                    })
+                    .join(" • ")}
+                </p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={onReady}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-lantern-500 to-lantern-300 px-7 py-3 text-sm font-extrabold uppercase tracking-wider text-twilight-950 shadow-lg transition hover:brightness-110"
+            >
+              <Check className="h-4 w-4" />
+              {selfPlayer?.readyForNext
+                ? "Waiting for other players..."
+                : "I'm Ready — Enter Night 1"}
+            </button>
+          </div>
+        )}
+
+        {/* GAME OVER FULL STAGE */}
+        {state.phase === "game_over" && state.winner && (
+          <div className="space-y-6">
+            <div
+              className={`rounded-2xl border p-6 text-center shadow-2xl ${
+                state.winner.faction === "monsters"
+                  ? "border-blood-500/50 bg-gradient-to-b from-blood-600/25 to-twilight-900/90"
+                  : state.winner.faction === "tikbalang"
+                    ? "border-purple-400/50 bg-gradient-to-b from-purple-600/25 to-twilight-900/90"
+                    : "border-mystic-400/50 bg-gradient-to-b from-mystic-500/25 to-twilight-900/90"
+              }`}
+            >
+              <Trophy className="mx-auto h-12 w-12 text-lantern-400" />
+              <p className="mt-2 text-xs font-bold uppercase tracking-[0.28em] text-lantern-300">
+                Final Outcome
+              </p>
+              <h2 className="mt-1 font-display text-3xl font-extrabold text-white sm:text-4xl">
+                {state.winner.title}
+              </h2>
+              <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-200">
+                {state.winner.subtitle}
+              </p>
+
+              <div className="mt-5 flex flex-wrap justify-center gap-3">
+                {isHost ? (
+                  <button
+                    type="button"
+                    onClick={onReturnLobby}
+                    className="inline-flex items-center gap-2 rounded-xl bg-lantern-400 px-6 py-3 text-sm font-extrabold uppercase tracking-wider text-twilight-950 transition hover:bg-lantern-300"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Play Again (Return to Lobby)
+                  </button>
+                ) : (
+                  <span className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-slate-300">
+                    Waiting for Host to start another match...
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Full Cast Reveal */}
+            <div className="rounded-2xl border border-white/10 bg-twilight-900/80 p-5">
+              <h3 className="mb-4 font-display text-lg font-bold text-lantern-300">
+                Full Cast Reveal
+              </h3>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {state.players.map((p) => {
+                  const won = state.winner?.winnerIds.includes(p.id);
+                  return (
+                    <div key={p.id} className="space-y-1.5">
+                      {p.revealedRole && (
+                        <RoleCard
+                          roleId={p.revealedRole}
+                          compact
+                          subtitleOverride={p.name}
+                        />
+                      )}
+                      <div className="flex items-center justify-between px-1 text-[11px]">
+                        <span className="truncate font-semibold text-white">
+                          {p.name} {p.id === state.selfId ? "(You)" : ""}
+                        </span>
+                        <span
+                          className={
+                            won
+                              ? "font-bold text-lantern-400"
+                              : p.alive
+                                ? "text-emerald-300"
+                                : "text-slate-400"
+                          }
+                        >
+                          {won ? "WINNER" : p.alive ? "Alive" : "Fallen"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ACTIVE MATCH TWO-COLUMN LAYOUT */}
+        {state.phase !== "role_reveal" && state.phase !== "game_over" && (
+          <div className="grid gap-5 lg:grid-cols-12">
+            {/* LEFT: Phase Stage + Players + Private Notebook */}
+            <div className="space-y-5 lg:col-span-8">
+              {/* DEAD SPECTATOR NOTICE */}
+              {!state.selfAlive && state.phase !== "tanod_revenge" && (
+                <div className="flex items-center gap-3 rounded-2xl border border-slate-500/30 bg-slate-900/70 px-4 py-3 text-xs text-slate-300">
+                  <Ghost className="h-5 w-5 shrink-0 text-slate-400" />
+                  <div>
+                    <strong className="text-white">You are now a Barrio Ghost.</strong>{" "}
+                    You can watch the rest of the match unfold—just don&apos;t whisper
+                    spoilers to living friends in the room!
+                  </div>
+                </div>
+              )}
+
+              {/* DAWN MORNING GAZETTE */}
+              {state.phase === "dawn" && state.lastNightReport && (
+                <div className="rounded-2xl border border-lantern-400/35 bg-twilight-900/90 p-5 shadow-xl">
+                  <div className="flex items-center justify-between border-b border-lantern-400/20 pb-3">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-lantern-400">
+                        Barangay Takipsilim Morning Gazette
+                      </p>
+                      <h2 className="font-display text-xl font-bold text-white sm:text-2xl">
+                        Dawn of Day {state.lastNightReport.nightNumber}
+                      </h2>
+                    </div>
+                    <Sun className="h-8 w-8 text-lantern-400" />
+                  </div>
+
+                  <p className="mt-4 text-base font-semibold leading-relaxed text-amber-100">
+                    {state.lastNightReport.headline}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-300">
+                    {state.lastNightReport.subtext}
+                  </p>
+
+                  {state.lastNightReport.deaths.length > 0 && (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {state.lastNightReport.deaths.map((d) => (
+                        <div
+                          key={d.playerId}
+                          className="flex items-center gap-3 rounded-xl border border-rose-500/35 bg-rose-950/35 p-3"
+                        >
+                          {d.role ? (
+                            <img
+                              src={ROLES[d.role].image}
+                              alt={ROLES[d.role].name}
+                              className="h-16 w-12 rounded-lg object-cover border border-lantern-400/40"
+                            />
+                          ) : (
+                            <div className="flex h-16 w-12 items-center justify-center rounded-lg bg-twilight-950 text-rose-400">
+                              <Skull className="h-6 w-6" />
+                            </div>
+                          )}
+                          <div>
+                            <p className="font-bold text-white">{d.playerName}</p>
+                            <p className="text-xs text-rose-300">
+                              {d.role ? ROLES[d.role].name : "Role Hidden"}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">
+                              {d.cause}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-5 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={onReady}
+                      className="inline-flex items-center gap-2 rounded-xl bg-lantern-400 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-twilight-950 transition hover:bg-lantern-300"
+                    >
+                      <Check className="h-4 w-4" />
+                      {selfPlayer?.readyForNext
+                        ? "Waiting for others..."
+                        : "Continue to Town Hall"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TANOD REVENGE LAST STAND */}
+              {state.phase === "tanod_revenge" && (
+                <div className="rounded-2xl border-2 border-amber-400/60 bg-gradient-to-b from-amber-500/20 to-twilight-900/95 p-5 shadow-2xl">
+                  <div className="flex items-center gap-3">
+                    <Zap className="h-7 w-7 text-amber-300" />
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-[0.25em] text-amber-300">
+                        Barangay Tanod Last Stand
+                      </p>
+                      <h2 className="font-display text-xl font-bold text-white">
+                        The Buntot Pagi Strikes Back!
+                      </h2>
+                    </div>
+                  </div>
+
+                  {state.pendingTanodId === state.selfId ? (
+                    <div className="mt-4 space-y-3">
+                      <p className="text-sm text-amber-100">
+                        You were eliminated—but you never go down alone! Pick 1 living
+                        suspect to drag down with your stingray-tail whip:
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {alivePlayers.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => onTanodRevenge(p.id)}
+                            className="flex items-center justify-between rounded-xl border border-amber-400/40 bg-twilight-950/80 px-3.5 py-3 text-left text-sm font-bold text-white transition hover:border-rose-400 hover:bg-rose-500/20"
+                          >
+                            <span className="truncate">{p.name}</span>
+                            <Zap className="h-4 w-4 shrink-0 text-amber-400" />
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onTanodRevenge(null)}
+                        className="text-xs text-slate-400 underline hover:text-white"
+                      >
+                        Mercy — spare everyone
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-sm text-slate-200">
+                      Hold your breath! The fallen Barangay Tanod is choosing who to
+                      take down with their buntot pagi...
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* NIGHT ACTION PANEL */}
+              {state.phase === "night" && state.selfAlive && selfRoleDef && (
+                <div className="rounded-2xl border border-indigo-400/30 bg-twilight-900/90 p-5 shadow-xl">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-[0.22em] text-indigo-300">
+                        Night {state.dayNumber} — {selfRoleDef.name}
+                      </p>
+                      <h2 className="mt-0.5 font-display text-xl font-bold text-white">
+                        {selfRoleDef.hasNightAction
+                          ? selfRoleDef.nightActionLabel ?? "Take Your Night Action"
+                          : "Lock Your Nipa Hut Door"}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-300">
+                        {selfRoleDef.nightActionDesc}
+                      </p>
+                    </div>
+                    {state.selfNightSubmitted && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-200">
+                        <Check className="h-3.5 w-3.5" />
+                        Action Locked
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Mangkukulam Potion Mode Switcher */}
+                  {state.selfRole === "mangkukulam" && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={state.selfLunasUsed}
+                        onClick={() => setWitchChoice("lunas")}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                          witchChoice === "lunas"
+                            ? "border-emerald-400 bg-emerald-500/25 text-emerald-100"
+                            : "border-white/10 bg-white/5 text-slate-300"
+                        }`}
+                      >
+                        Lunas (Shield) {state.selfLunasUsed ? "• USED" : "• 1 Left"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={state.selfKulamUsed}
+                        onClick={() => setWitchChoice("kulam")}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                          witchChoice === "kulam"
+                            ? "border-purple-400 bg-purple-500/25 text-purple-100"
+                            : "border-white/10 bg-white/5 text-slate-300"
+                        }`}
+                      >
+                        Kulam (Curse) {state.selfKulamUsed ? "• USED" : "• 1 Left"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNightAction({ actionType: "skip", targetId: null })
+                        }
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                          state.selfNightActionType === "skip"
+                            ? "border-lantern-400 bg-lantern-400/20 text-lantern-200"
+                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        Save Potions (Skip Night)
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Target Grid for Night-Active Roles */}
+                  {selfRoleDef.hasNightAction ? (
+                    <div className="mt-4">
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {alivePlayers
+                          .filter((p) => {
+                            // Albularyo & Mangkukulam Lunas can target self; everyone else targets others
+                            if (
+                              state.selfRole === "albularyo" ||
+                              (state.selfRole === "mangkukulam" &&
+                                witchChoice === "lunas")
+                            ) {
+                              return true;
+                            }
+                            if (
+                              (state.selfRole === "manananggal" ||
+                                state.selfRole === "tiktik") &&
+                              isMonsterRole(p.revealedRole)
+                            ) {
+                              return false;
+                            }
+                            return p.id !== state.selfId;
+                          })
+                          .map((p) => {
+                            const selected = state.selfNightTargetId === p.id;
+                            const blockedRepeat =
+                              state.selfRole === "albularyo" &&
+                              state.currentEvent !== "full_moon" &&
+                              state.selfLastProtectedId === p.id;
+                            const monsterVoters = monsterVoteCounts[p.id] ?? [];
+
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                disabled={
+                                  blockedRepeat ||
+                                  (state.selfRole === "mangkukulam" &&
+                                    ((witchChoice === "lunas" && state.selfLunasUsed) ||
+                                      (witchChoice === "kulam" && state.selfKulamUsed)))
+                                }
+                                onClick={() => handleSelectNightTarget(p.id)}
+                                className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                                  selected
+                                    ? "border-lantern-400 bg-lantern-400/20 ring-1 ring-lantern-400"
+                                    : "border-white/10 bg-twilight-950/75 hover:border-indigo-400/60 hover:bg-indigo-500/15"
+                                }`}
+                              >
+                                <div className="flex w-full items-center justify-between gap-2">
+                                  <span className="truncate text-sm font-bold text-white">
+                                    {p.name}
+                                    {p.id === state.selfId ? " (You)" : ""}
+                                  </span>
+                                  {selected && (
+                                    <Check className="h-4 w-4 shrink-0 text-lantern-300" />
+                                  )}
+                                </div>
+                                {blockedRepeat && (
+                                  <span className="mt-1 text-[10px] text-amber-300">
+                                    Protected last night
+                                  </span>
+                                )}
+                                {selfIsMonster && monsterVoters.length > 0 && (
+                                  <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-rose-300">
+                                    <Flame className="h-3 w-3" />
+                                    Picked by: {monsterVoters.join(", ")}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-white/10 bg-twilight-950/70 p-4 sm:flex-row sm:items-center">
+                      <p className="text-xs text-slate-300">
+                        You hear strange flapping sounds outside your window... Clutch
+                        your broomstick and wait for sunrise!
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNightAction({ actionType: "skip", targetId: null })
+                        }
+                        className="shrink-0 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-indigo-400"
+                      >
+                        {state.selfNightSubmitted
+                          ? "Doors Locked ✓"
+                          : "Lock Door & Ready for Dawn"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* DAY DISCUSSION HEADER & FAST-FORWARD */}
+              {state.phase === "day_discussion" && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-mystic-400/30 bg-twilight-900/85 p-4">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-widest text-mystic-400">
+                      Day {state.dayNumber} Town Hall
+                    </p>
+                    <h2 className="font-display text-lg font-bold text-white">
+                      Debate & Expose the Monsters!
+                    </h2>
+                    <p className="text-xs text-slate-300">
+                      Click any villager below to mention them in chat—AI bots will
+                      react to your accusations!
+                    </p>
+                  </div>
+
+                  {state.selfAlive && (
+                    <button
+                      type="button"
+                      onClick={onReady}
+                      className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider transition ${
+                        state.selfReadyToSkip
+                          ? "border border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                          : "bg-lantern-400 text-twilight-950 hover:bg-lantern-300"
+                      }`}
+                    >
+                      <Gavel className="h-4 w-4" />
+                      {state.selfReadyToSkip
+                        ? `Ready to Vote (${state.readyToSkipCount}/${state.aliveHumanCount})`
+                        : "Ready to Vote"}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* DAY VOTE TRIAL PANEL */}
+              {state.phase === "day_vote" && (
+                <div className="rounded-2xl border border-rose-500/40 bg-twilight-900/90 p-5 shadow-xl">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-widest text-rose-400">
+                        Barrio Trial — Day {state.dayNumber}
+                      </p>
+                      <h2 className="font-display text-xl font-bold text-white">
+                        Who Should Be Banished?
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!state.selfAlive}
+                      onClick={() => onVote("SKIP")}
+                      className={`rounded-xl border px-4 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                        state.selfVoteTargetId === "SKIP"
+                          ? "border-lantern-400 bg-lantern-400/25 text-lantern-200"
+                          : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+                      }`}
+                    >
+                      Skip Banishment ({voteCounts["SKIP"] ?? 0})
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {alivePlayers.map((p) => {
+                      const count = voteCounts[p.id] ?? 0;
+                      const isPicked = state.selfVoteTargetId === p.id;
+                      const isSelf = p.id === state.selfId;
+
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={!state.selfAlive || isSelf}
+                          onClick={() => onVote(p.id)}
+                          className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                            isPicked
+                              ? "border-rose-400 bg-rose-500/25 ring-1 ring-rose-400"
+                              : "border-white/10 bg-twilight-950/75 hover:border-rose-400/50 hover:bg-rose-500/10"
+                          }`}
+                        >
+                          <div className="flex w-full items-center justify-between gap-2">
+                            <span className="truncate text-sm font-bold text-white">
+                              {p.name} {isSelf ? "(You)" : ""}
+                            </span>
+                            {count > 0 && (
+                              <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-extrabold text-white">
+                                {count}
+                              </span>
+                            )}
+                          </div>
+                          <span className="mt-1 text-[11px] text-slate-400">
+                            {isPicked
+                              ? "Your vote ✓"
+                              : isSelf
+                                ? "Cannot vote self"
+                                : "Tap to accuse"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* PRIVATE CLUES NOTEBOOK */}
+              {state.privateNotes.length > 0 && (
+                <div className="rounded-2xl border border-lantern-400/25 bg-twilight-900/80 p-4">
+                  <div className="mb-3 flex items-center gap-2 text-lantern-300">
+                    <ScrollText className="h-4 w-4" />
+                    <h3 className="font-display text-sm font-bold uppercase tracking-wider">
+                      Your Secret Clues Notebook
+                    </h3>
+                  </div>
+                  <div className="space-y-2">
+                    {[...state.privateNotes].reverse().map((note) => {
+                      const tone =
+                        note.tone === "danger"
+                          ? "border-rose-500/40 bg-rose-500/15 text-rose-100"
+                          : note.tone === "success"
+                            ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
+                            : note.tone === "warning"
+                              ? "border-amber-400/40 bg-amber-500/15 text-amber-100"
+                              : "border-indigo-400/30 bg-indigo-500/10 text-indigo-100";
+                      return (
+                        <div
+                          key={note.id}
+                          className={`rounded-xl border px-3.5 py-2.5 text-xs ${tone}`}
+                        >
+                          <div className="flex items-center justify-between gap-2 font-bold">
+                            <span>{note.title}</span>
+                            <span className="text-[10px] opacity-75">
+                              Night {note.night}
+                            </span>
+                          </div>
+                          <p className="mt-1 leading-relaxed opacity-90">
+                            {note.message}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* VILLAGE ROSTER STATUS */}
+              <div className="rounded-2xl border border-white/10 bg-twilight-900/75 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-300">
+                    Villagers ({alivePlayers.length} Alive • {deadPlayers.length} Fallen)
+                  </h3>
+                  {state.phase === "day_discussion" && state.selfAlive && (
+                    <span className="text-[11px] text-slate-400">
+                      Tap a name to mention in chat
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                  {state.players.map((p) => {
+                    const roleInfo = p.revealedRole ? ROLES[p.revealedRole] : null;
+                    const clickable =
+                      state.phase === "day_discussion" &&
+                      state.selfAlive &&
+                      p.alive &&
+                      p.id !== state.selfId;
+
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={!clickable}
+                        onClick={() => {
+                          if (!clickable) return;
+                          setChatTab("public");
+                          setChatInput((prev) =>
+                            prev ? `${prev} ${p.name} ` : `Hey ${p.name}, `
+                          );
+                        }}
+                        className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition ${
+                          !p.alive
+                            ? "border-white/5 bg-twilight-950/40 opacity-55"
+                            : p.id === state.selfId
+                              ? "border-lantern-400/50 bg-lantern-400/10"
+                              : clickable
+                                ? "border-white/10 bg-twilight-950/75 hover:border-mystic-400/50 hover:bg-mystic-500/10"
+                                : "border-white/10 bg-twilight-950/65"
+                        }`}
+                      >
+                        {roleInfo ? (
+                          <img
+                            src={roleInfo.image}
+                            alt={roleInfo.name}
+                            className={`h-8 w-8 shrink-0 rounded-full object-cover border ${
+                              p.alive
+                                ? "border-lantern-400/50"
+                                : "border-slate-600 grayscale"
+                            }`}
+                          />
+                        ) : (
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/5 text-slate-300">
+                            {!p.alive ? (
+                              <Skull className="h-4 w-4 text-rose-400" />
+                            ) : p.isBot ? (
+                              <Bot className="h-4 w-4 text-mystic-400" />
+                            ) : (
+                              <User className="h-4 w-4 text-lantern-300" />
+                            )}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1">
+                            <span
+                              className={`truncate text-xs font-bold ${
+                                p.alive
+                                  ? "text-white"
+                                  : "text-slate-400 line-through"
+                              }`}
+                            >
+                              {p.name}
+                            </span>
+                            {p.isHost && (
+                              <Crown className="h-3 w-3 shrink-0 text-lantern-400" />
+                            )}
+                          </div>
+                          <p className="truncate text-[10px] text-slate-400">
+                            {roleInfo
+                              ? roleInfo.name
+                              : p.alive
+                                ? p.isBot
+                                  ? "AI Bot"
+                                  : "Alive"
+                                : "Fallen"}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* RIGHT: Live Chat (Barrio Chat + Monster Whisper) */}
+            <div className="flex h-[480px] flex-col rounded-2xl border border-white/10 bg-twilight-900/85 backdrop-blur-md lg:col-span-4 lg:h-[calc(100vh-110px)] lg:sticky lg:top-[76px]">
+              {/* Tabs */}
+              <div className="flex border-b border-white/10 p-1.5">
+                <button
+                  type="button"
+                  onClick={() => setChatTab("public")}
+                  className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
+                    chatTab === "public"
+                      ? "bg-white/10 text-lantern-300"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Barrio Chat
+                </button>
+                {selfIsMonster && (
+                  <button
+                    type="button"
+                    onClick={() => setChatTab("monsters")}
+                    className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
+                      chatTab === "monsters"
+                        ? "bg-blood-600/35 text-rose-200"
+                        : "text-rose-300/60 hover:text-rose-200"
+                    }`}
+                  >
+                    Monster Whisper
+                  </button>
+                )}
+              </div>
+
+              {/* Messages */}
+              <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 text-xs">
+                {activeMessages.length === 0 && (
+                  <p className="py-8 text-center text-slate-500">
+                    {chatTab === "monsters"
+                      ? "Whisper with your fellow Kampon ng Dilim here..."
+                      : "No barrio chatter yet."}
+                  </p>
+                )}
+                {activeMessages.map((msg) => {
+                  const isSys = msg.senderId === "system";
+                  const isSelf = msg.senderId === state.selfId;
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`rounded-xl px-3 py-2 leading-relaxed ${
+                        isSys
+                          ? "border border-lantern-400/20 bg-lantern-400/10 text-lantern-200"
+                          : chatTab === "monsters"
+                            ? isSelf
+                              ? "ml-6 border border-rose-500/30 bg-rose-600/25 text-rose-100"
+                              : "mr-4 border border-rose-500/20 bg-rose-950/60 text-rose-100"
+                            : isSelf
+                              ? "ml-6 bg-mystic-500/20 text-emerald-100"
+                              : "mr-4 bg-twilight-950/80 text-slate-200"
+                      }`}
+                    >
+                      {!isSys && (
+                        <div className="mb-0.5 flex items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-lantern-400">
+                            {msg.senderName}
+                          </span>
+                          {msg.senderIsBot && (
+                            <span className="rounded bg-white/10 px-1 py-0.2 text-[9px] uppercase text-slate-400">
+                              AI
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p>{msg.text}</p>
+                    </div>
+                  );
+                })}
+                <div ref={chatEndRef} />
+              </div>
+
+              {/* Chat Input */}
+              <form
+                onSubmit={handleChatSubmit}
+                className="border-t border-white/10 p-3"
+              >
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={chatInput}
+                    disabled={!canSendInCurrentTab}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder={
+                      !canSendInCurrentTab
+                        ? state.phase === "night" && chatTab === "public"
+                          ? "Shhh... barrio sleeps at night!"
+                          : "Chat unavailable right now"
+                        : chatTab === "monsters"
+                          ? "Whisper to fellow monsters..."
+                          : "Accuse someone or share clues..."
+                    }
+                    maxLength={240}
+                    className="flex-1 rounded-xl border border-white/10 bg-twilight-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-lantern-400/50 disabled:opacity-50"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!canSendInCurrentTab || !chatInput.trim()}
+                    className="rounded-xl bg-lantern-400 px-3 py-2 text-twilight-950 transition hover:bg-lantern-300 disabled:opacity-40"
+                    aria-label="Send chat"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* MY ROLE CARD PEEK MODAL */}
+      {showMyCard && state.selfRole && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setShowMyCard(false)}
+        >
+          <div
+            className="relative w-full max-w-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowMyCard(false)}
+              className="absolute -right-2 -top-2 z-10 rounded-full border border-white/20 bg-twilight-900 p-2 text-white shadow-lg hover:bg-twilight-800"
+              aria-label="Close card"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <RoleCard roleId={state.selfRole} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
