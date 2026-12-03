@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ROLE_ORDER, ROLES } from "@/lib/game/roles";
 import type { RoleId } from "@/lib/game/types";
@@ -44,6 +44,7 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const nicknameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setPlayerName(getSavedPlayerName());
@@ -63,6 +64,13 @@ export default function HomePage() {
     const trimmed = playerName.trim();
     if (!trimmed) {
       setError("Please enter your Barrio Nickname first!");
+      if (nicknameInputRef.current) {
+        nicknameInputRef.current.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+        setTimeout(() => nicknameInputRef.current?.focus(), 250);
+      }
       return null;
     }
     savePlayerName(trimmed);
@@ -253,13 +261,21 @@ export default function HomePage() {
             </label>
             <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center">
               <input
+                ref={nicknameInputRef}
                 id="nickname-input"
                 type="text"
                 value={playerName}
-                onChange={(e) => setPlayerName(e.target.value)}
+                onChange={(e) => {
+                  setPlayerName(e.target.value);
+                  if (error) setError(null);
+                }}
                 placeholder="e.g. Kuya Nino, Ate Maya, Kapitan..."
                 maxLength={20}
-                className="flex-1 rounded-xl border border-white/15 bg-twilight-950 px-4 py-3 text-base font-semibold text-white placeholder-slate-500 outline-none focus:border-lantern-400"
+                className={`flex-1 rounded-xl border bg-twilight-950 px-4 py-3 text-base font-semibold text-white placeholder-slate-500 outline-none transition ${
+                  error && !playerName.trim()
+                    ? "border-rose-400 ring-2 ring-rose-500/40"
+                    : "border-white/15 focus:border-lantern-400"
+                }`}
               />
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
                 <span
@@ -499,6 +515,13 @@ export default function HomePage() {
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
       />
+
+      {/* Sticky mobile-friendly error toast so errors are ALWAYS visible even when scrolled */}
+      {error && (
+        <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-2xl border border-rose-400/60 bg-rose-950/95 px-4 py-3 text-center text-xs font-bold text-rose-100 shadow-2xl backdrop-blur-md">
+          {error}
+        </div>
+      )}
     </div>
   );
 }
