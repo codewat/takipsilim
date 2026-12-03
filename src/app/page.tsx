@@ -42,10 +42,21 @@ export default function HomePage() {
   const [soloModPeek, setSoloModPeek] = useState(false);
   const [busyMode, setBusyMode] = useState<"solo" | "host" | "join" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [socketConnected, setSocketConnected] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
   useEffect(() => {
     setPlayerName(getSavedPlayerName());
+    const socket = getSocket();
+    setSocketConnected(socket.connected);
+    const onConnect = () => setSocketConnected(true);
+    const onDisconnect = () => setSocketConnected(false);
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+    };
   }, []);
 
   const ensureName = (): string | null => {
@@ -66,6 +77,16 @@ export default function HomePage() {
     const socket = getSocket();
     const playerId = getOrCreatePlayerId();
 
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      setBusyMode(null);
+      setError(
+        "Server took too long to respond (if hosted on Render free tier, wait 20–30s while it wakes up and tap again!)."
+      );
+    }, 15000);
+
     socket.emit(
       "room:create",
       {
@@ -78,6 +99,9 @@ export default function HomePage() {
         modPeekAllRoles: soloModMode ? soloModPeek : false,
       },
       (res: { ok: boolean; roomCode?: string; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
         if (res.ok && res.roomCode) {
           router.push(`/room/${res.roomCode}`);
         } else {
@@ -95,10 +119,23 @@ export default function HomePage() {
     const socket = getSocket();
     const playerId = getOrCreatePlayerId();
 
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      setBusyMode(null);
+      setError(
+        "Could not connect to game server in time. Check your internet connection or refresh and try again!"
+      );
+    }, 15000);
+
     socket.emit(
       "room:create",
       { playerName: name, playerId },
       (res: { ok: boolean; roomCode?: string; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
         if (res.ok && res.roomCode) {
           router.push(`/room/${res.roomCode}`);
         } else {
@@ -224,8 +261,15 @@ export default function HomePage() {
                 maxLength={20}
                 className="flex-1 rounded-xl border border-white/15 bg-twilight-950 px-4 py-3 text-base font-semibold text-white placeholder-slate-500 outline-none focus:border-lantern-400"
               />
-              <span className="text-xs text-slate-400">
-                Works on phones, tablets &amp; laptops!
+              <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    socketConnected ? "bg-emerald-400" : "bg-amber-400 animate-pulse"
+                  }`}
+                />
+                {socketConnected
+                  ? "Connected — ready on mobile & desktop!"
+                  : "Connecting to barrio server..."}
               </span>
             </div>
             {error && (

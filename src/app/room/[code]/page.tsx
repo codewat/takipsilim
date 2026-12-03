@@ -73,8 +73,18 @@ export default function RoomPage({ params }: RoomPageProps) {
       }
     };
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        const s = getSocket();
+        if (s.disconnected) s.connect();
+        const currentName = getSavedPlayerName();
+        if (currentName) attemptJoin(currentName);
+      }
+    };
+
     socket.on("room:state", onState);
     socket.on("connect", onConnect);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     if (saved) {
       setNameInput(saved);
@@ -86,6 +96,7 @@ export default function RoomPage({ params }: RoomPageProps) {
     return () => {
       socket.off("room:state", onState);
       socket.off("connect", onConnect);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [roomCode, attemptJoin]);
 

@@ -31,12 +31,16 @@ const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
   const httpServer = createServer((req, res) => {
+    if (req.url?.startsWith("/socket.io")) return;
     handle(req, res);
   });
 
   const io = new SocketIOServer(httpServer, {
     path: "/socket.io",
-    cors: { origin: "*" },
+    cors: { origin: "*", methods: ["GET", "POST"] },
+    transports: ["polling", "websocket"],
+    pingTimeout: 30000,
+    pingInterval: 15000,
   });
 
   const game = new GameManager((roomCode) => {
