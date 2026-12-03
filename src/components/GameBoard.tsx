@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EVENT_INFO } from "@/lib/game/narration";
-import { isMonsterRole, ROLES } from "@/lib/game/roles";
+import { AFTERLIFE_FORMS, isMonsterRole, ROLES } from "@/lib/game/roles";
 import type {
+  AfterlifeForm,
   ClientGameState,
   NightActionPayload,
 } from "@/lib/game/types";
@@ -48,6 +49,7 @@ interface GameBoardProps {
   onNightAction: (action: NightActionPayload) => void;
   onVote: (targetId: string) => void;
   onTanodRevenge: (targetId: string | null) => void;
+  onChooseAfterlife: (form: AfterlifeForm) => void;
   onSendChat: (text: string, channel: "public" | "monsters") => void;
   onReturnLobby: () => void;
   onLeaveRoom: () => void;
@@ -78,6 +80,7 @@ export function GameBoard({
   onNightAction,
   onVote,
   onTanodRevenge,
+  onChooseAfterlife,
   onSendChat,
   onReturnLobby,
   onLeaveRoom,
@@ -90,6 +93,12 @@ export function GameBoard({
   const [chatTab, setChatTab] = useState<"public" | "monsters">("public");
   const [chatInput, setChatInput] = useState("");
   const [witchChoice, setWitchChoice] = useState<"lunas" | "kulam">("lunas");
+  const [angelSkill, setAngelSkill] = useState<
+    "angel_shield" | "angel_ward" | "angel_omen"
+  >("angel_shield");
+  const [ladySkill, setLadySkill] = useState<
+    "lady_haunt" | "lady_fog" | "lady_chill"
+  >("lady_haunt");
   const prevPhaseRef = useRef(state.phase);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -125,6 +134,31 @@ export function GameBoard({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeMessages.length, chatTab]);
+
+  // Auto-select available afterlife skill if one was used
+  useEffect(() => {
+    if (state.selfAfterlifeForm === "guardian_angel") {
+      if (angelSkill === "angel_shield" && state.selfAngelShieldUsed) {
+        setAngelSkill(state.selfAngelWardUsed ? "angel_omen" : "angel_ward");
+      } else if (angelSkill === "angel_ward" && state.selfAngelWardUsed) {
+        setAngelSkill("angel_omen");
+      }
+    } else if (state.selfAfterlifeForm === "white_lady") {
+      if (ladySkill === "lady_haunt" && state.selfLadyHauntUsed) {
+        setLadySkill(state.selfLadyFogUsed ? "lady_chill" : "lady_fog");
+      } else if (ladySkill === "lady_fog" && state.selfLadyFogUsed) {
+        setLadySkill("lady_chill");
+      }
+    }
+  }, [
+    state.selfAfterlifeForm,
+    state.selfAngelShieldUsed,
+    state.selfAngelWardUsed,
+    state.selfLadyHauntUsed,
+    state.selfLadyFogUsed,
+    angelSkill,
+    ladySkill,
+  ]);
 
   // Sync mute state
   const toggleMute = () => {
@@ -282,6 +316,11 @@ export function GameBoard({
               <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-twilight-900 px-2.5 py-0.5 font-mono text-xs font-bold text-lantern-300">
                 <Clock className="h-3.5 w-3.5" />
                 {secondsLeft}s
+              </span>
+            )}
+            {isHost && state.settings.modMode && state.settings.modPeekAllRoles && (
+              <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
+                Mod Peek
               </span>
             )}
           </div>
@@ -476,6 +515,20 @@ export function GameBoard({
                           {won ? "WINNER" : p.alive ? "Alive" : "Fallen"}
                         </span>
                       </div>
+                      {p.afterlifeForm && (
+                        <p
+                          className={`px-1 text-[10px] font-semibold ${
+                            p.afterlifeForm === "guardian_angel"
+                              ? "text-amber-300"
+                              : "text-cyan-300"
+                          }`}
+                        >
+                          Afterlife:{" "}
+                          {p.afterlifeForm === "guardian_angel"
+                            ? "Guardian Angel"
+                            : "White Lady"}
+                        </p>
+                      )}
                     </div>
                   );
                 })}
@@ -489,16 +542,127 @@ export function GameBoard({
           <div className="grid gap-5 lg:grid-cols-12">
             {/* LEFT: Phase Stage + Players + Private Notebook */}
             <div className="space-y-5 lg:col-span-8">
-              {/* DEAD SPECTATOR NOTICE */}
+              {/* DEAD SPECTATOR OR AFTERLIFE CHOICE */}
               {!state.selfAlive && state.phase !== "tanod_revenge" && (
-                <div className="flex items-center gap-3 rounded-2xl border border-slate-500/30 bg-slate-900/70 px-4 py-3 text-xs text-slate-300">
-                  <Ghost className="h-5 w-5 shrink-0 text-slate-400" />
-                  <div>
-                    <strong className="text-white">You are now a Barrio Ghost.</strong>{" "}
-                    You can watch the rest of the match unfold—just don&apos;t whisper
-                    spoilers to living friends in the room!
-                  </div>
-                </div>
+                <>
+                  {state.settings.enableAfterlife && !state.selfAfterlifeForm ? (
+                    <div className="rounded-2xl border-2 border-lantern-400/45 bg-gradient-to-b from-twilight-800/95 to-twilight-950/95 p-5 shadow-2xl">
+                      <div className="text-center">
+                        <p className="text-xs font-bold uppercase tracking-[0.28em] text-lantern-400">
+                          Your Body Fell — Your Spirit Awakens
+                        </p>
+                        <h2 className="mt-1 font-display text-xl font-bold text-white sm:text-2xl">
+                          Choose Your Afterlife Path
+                        </h2>
+                        <p className="mt-1 text-xs text-slate-300">
+                          Keep playing every night! Aid the living Barrio as a{" "}
+                          <strong className="text-amber-300">Guardian Angel</strong>, or
+                          help the Enkanto &amp; Monsters as a{" "}
+                          <strong className="text-cyan-300">White Lady</strong>!
+                        </p>
+                      </div>
+
+                      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                        {(["guardian_angel", "white_lady"] as const).map((formId) => {
+                          const info = AFTERLIFE_FORMS[formId];
+                          const isAngel = formId === "guardian_angel";
+                          return (
+                            <div
+                              key={formId}
+                              className={`flex flex-col justify-between overflow-hidden rounded-2xl border p-4 ${
+                                isAngel
+                                  ? "border-amber-400/45 bg-amber-500/10"
+                                  : "border-cyan-400/40 bg-cyan-950/35"
+                              }`}
+                            >
+                              <div>
+                                <div className="flex items-start gap-3">
+                                  <img
+                                    src={info.image}
+                                    alt={info.name}
+                                    className="h-28 w-20 shrink-0 rounded-xl border border-lantern-400/50 object-cover shadow-lg"
+                                  />
+                                  <div className="min-w-0">
+                                    <span
+                                      className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                                        isAngel
+                                          ? "bg-amber-400/20 text-amber-200"
+                                          : "bg-cyan-400/20 text-cyan-200"
+                                      }`}
+                                    >
+                                      {info.allyLabel}
+                                    </span>
+                                    <h3 className="mt-1 font-display text-lg font-bold text-white">
+                                      {info.name}
+                                    </h3>
+                                    <p className="text-[11px] text-slate-300">
+                                      {info.shortDesc}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <ul className="mt-3 space-y-1.5 text-xs">
+                                  {info.skills.map((s) => (
+                                    <li
+                                      key={s.id}
+                                      className="rounded-lg border border-white/10 bg-twilight-950/70 px-2.5 py-1.5"
+                                    >
+                                      <span className="font-bold text-lantern-300">
+                                        {s.name}
+                                      </span>{" "}
+                                      <span className="text-[10px] text-slate-400">
+                                        ({s.uses})
+                                      </span>
+                                      <p className="text-[11px] text-slate-300">
+                                        {s.desc}
+                                      </p>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => onChooseAfterlife(formId)}
+                                className={`mt-4 w-full rounded-xl py-2.5 text-xs font-extrabold uppercase tracking-wider transition ${
+                                  isAngel
+                                    ? "bg-gradient-to-r from-amber-400 to-lantern-300 text-twilight-950 hover:brightness-110"
+                                    : "bg-gradient-to-r from-cyan-400 to-indigo-400 text-twilight-950 hover:brightness-110"
+                                }`}
+                              >
+                                {isAngel
+                                  ? "Ascend as Guardian Angel"
+                                  : "Awaken as White Lady"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-3 rounded-2xl border border-slate-500/30 bg-slate-900/75 px-4 py-3 text-xs text-slate-300">
+                      {state.selfAfterlifeForm ? (
+                        <img
+                          src={AFTERLIFE_FORMS[state.selfAfterlifeForm].image}
+                          alt={AFTERLIFE_FORMS[state.selfAfterlifeForm].name}
+                          className="h-11 w-9 shrink-0 rounded-lg border border-lantern-400/50 object-cover"
+                        />
+                      ) : (
+                        <Ghost className="h-5 w-5 shrink-0 text-slate-400" />
+                      )}
+                      <div>
+                        <strong className="text-white">
+                          {state.selfAfterlifeForm
+                            ? `Active Afterlife Spirit: ${AFTERLIFE_FORMS[state.selfAfterlifeForm].name} (${AFTERLIFE_FORMS[state.selfAfterlifeForm].allyLabel})`
+                            : "You are now a Barrio Ghost."}
+                        </strong>{" "}
+                        {state.selfAfterlifeForm
+                          ? "Watch the Day debate closely—your supernatural Night powers awaken every Nightfall!"
+                          : "Watch the rest of the match unfold—just don't whisper spoilers to living friends!"}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* DAWN MORNING GAZETTE */}
@@ -620,6 +784,193 @@ export function GameBoard({
                   )}
                 </div>
               )}
+
+              {/* AFTERLIFE NIGHT ACTION PANEL (Guardian Angel & White Lady) */}
+              {state.phase === "night" &&
+                !state.selfAlive &&
+                state.settings.enableAfterlife &&
+                state.selfAfterlifeForm && (
+                  <div
+                    className={`rounded-2xl border p-5 shadow-xl ${
+                      state.selfAfterlifeForm === "guardian_angel"
+                        ? "border-amber-400/45 bg-gradient-to-b from-amber-500/15 to-twilight-900/95"
+                        : "border-cyan-400/45 bg-gradient-to-b from-cyan-500/15 to-twilight-900/95"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={AFTERLIFE_FORMS[state.selfAfterlifeForm].image}
+                          alt={AFTERLIFE_FORMS[state.selfAfterlifeForm].name}
+                          className="h-14 w-11 rounded-lg border border-lantern-400/50 object-cover"
+                        />
+                        <div>
+                          <p
+                            className={`text-xs font-bold uppercase tracking-[0.22em] ${
+                              state.selfAfterlifeForm === "guardian_angel"
+                                ? "text-amber-300"
+                                : "text-cyan-300"
+                            }`}
+                          >
+                            Night {state.dayNumber} Afterlife —{" "}
+                            {AFTERLIFE_FORMS[state.selfAfterlifeForm].name}
+                          </p>
+                          <h2 className="mt-0.5 font-display text-xl font-bold text-white">
+                            {state.selfAfterlifeForm === "guardian_angel"
+                              ? "Bless a Living Villager"
+                              : "Haunt the Living Barrio"}
+                          </h2>
+                          <p className="mt-0.5 text-xs text-slate-300">
+                            Choose a spirit power below, then pick a living player!
+                          </p>
+                        </div>
+                      </div>
+                      {state.selfNightSubmitted && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-200">
+                          <Check className="h-3.5 w-3.5" />
+                          Spirit Power Locked
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Skill Mode Buttons */}
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {state.selfAfterlifeForm === "guardian_angel" ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={state.selfAngelShieldUsed}
+                            onClick={() => setAngelSkill("angel_shield")}
+                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                              angelSkill === "angel_shield"
+                                ? "border-amber-400 bg-amber-400/25 text-amber-100"
+                                : "border-white/10 bg-white/5 text-slate-300"
+                            }`}
+                          >
+                            Divine Shield{" "}
+                            {state.selfAngelShieldUsed ? "• USED" : "• 1 Left"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={state.selfAngelWardUsed}
+                            onClick={() => setAngelSkill("angel_ward")}
+                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                              angelSkill === "angel_ward"
+                                ? "border-emerald-400 bg-emerald-500/25 text-emerald-100"
+                                : "border-white/10 bg-white/5 text-slate-300"
+                            }`}
+                          >
+                            Ward of Light{" "}
+                            {state.selfAngelWardUsed ? "• USED" : "• 1 Left"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAngelSkill("angel_omen")}
+                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                              angelSkill === "angel_omen"
+                                ? "border-lantern-400 bg-lantern-400/20 text-lantern-200"
+                                : "border-white/10 bg-white/5 text-slate-300"
+                            }`}
+                          >
+                            Angel&apos;s Whisper • Unlimited
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={state.selfLadyHauntUsed}
+                            onClick={() => setLadySkill("lady_haunt")}
+                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                              ladySkill === "lady_haunt"
+                                ? "border-rose-400 bg-rose-500/25 text-rose-100"
+                                : "border-white/10 bg-white/5 text-slate-300"
+                            }`}
+                          >
+                            Balete Haunt (Block){" "}
+                            {state.selfLadyHauntUsed ? "• USED" : "• 1 Left"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={state.selfLadyFogUsed}
+                            onClick={() => setLadySkill("lady_fog")}
+                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                              ladySkill === "lady_fog"
+                                ? "border-cyan-400 bg-cyan-500/25 text-cyan-100"
+                                : "border-white/10 bg-white/5 text-slate-300"
+                            }`}
+                          >
+                            Phantom Fog (Hide){" "}
+                            {state.selfLadyFogUsed ? "• USED" : "• 1 Left"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLadySkill("lady_chill")}
+                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                              ladySkill === "lady_chill"
+                                ? "border-purple-400 bg-purple-500/25 text-purple-100"
+                                : "border-white/10 bg-white/5 text-slate-300"
+                            }`}
+                          >
+                            Eerie Chill • Unlimited
+                          </button>
+                        </>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNightAction({ actionType: "skip", targetId: null })
+                        }
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                          state.selfNightActionType === "skip"
+                            ? "border-white/40 bg-white/20 text-white"
+                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        Rest Tonight (Skip)
+                      </button>
+                    </div>
+
+                    {/* Living Target Grid */}
+                    <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                      {alivePlayers.map((p) => {
+                        const chosenAction =
+                          state.selfAfterlifeForm === "guardian_angel"
+                            ? angelSkill
+                            : ladySkill;
+                        const selected =
+                          state.selfNightTargetId === p.id &&
+                          state.selfNightActionType === chosenAction;
+
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() =>
+                              onNightAction({
+                                actionType: chosenAction,
+                                targetId: p.id,
+                              })
+                            }
+                            className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
+                              selected
+                                ? "border-lantern-400 bg-lantern-400/20 ring-1 ring-lantern-400"
+                                : "border-white/10 bg-twilight-950/75 hover:border-white/30 hover:bg-white/10"
+                            }`}
+                          >
+                            <span className="truncate text-sm font-bold text-white">
+                              {p.name}
+                            </span>
+                            {selected && (
+                              <Check className="h-4 w-4 shrink-0 text-lantern-300" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
               {/* NIGHT ACTION PANEL */}
               {state.phase === "night" && state.selfAlive && selfRoleDef && (

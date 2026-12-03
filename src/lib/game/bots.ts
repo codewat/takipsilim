@@ -1,6 +1,6 @@
 import { isMonsterRole } from "./roles";
 import { pickRandom } from "./narration";
-import type { NightActionPayload, Player, RoleId } from "./types";
+import type { AfterlifeForm, NightActionPayload, Player, RoleId } from "./types";
 
 export const BOT_NAMES = [
   "Mang Kanor",
@@ -395,4 +395,62 @@ export function generateMonsterWhisper(
     `Voting ${targetName} for dinner. Don't forget to hide your lower torso!`,
     `${targetName} talks too much during Day. Let's silence them tonight.`,
   ]);
+}
+
+export function pickBotAfterlifeForm(bot: Player): AfterlifeForm {
+  if (isMonsterRole(bot.role)) {
+    return "white_lady";
+  }
+  if (bot.role === "tikbalang") {
+    return Math.random() < 0.65 ? "white_lady" : "guardian_angel";
+  }
+  // Villagers usually become Guardian Angels, unless feeling extra vengeful after being banished!
+  if (bot.eliminatedBy?.includes("Banished") && Math.random() < 0.25) {
+    return "white_lady";
+  }
+  return "guardian_angel";
+}
+
+export function pickBotAfterlifeAction(
+  bot: Player,
+  players: Player[],
+  mem: BotMemory
+): NightActionPayload {
+  const alive = players.filter((p) => p.alive);
+  if (alive.length === 0 || !bot.afterlifeForm) {
+    return { actionType: "skip", targetId: null };
+  }
+
+  if (bot.afterlifeForm === "guardian_angel") {
+    const allies = alive.filter((p) => !isMonsterRole(p.role));
+    const pool = allies.length > 0 ? allies : alive;
+    const preferred = pool.filter((p) => mem.knownBarrio.has(p.id));
+    const target = preferred.length > 0 ? pickRandom(preferred) : pickRandom(pool);
+
+    if (!bot.angelShieldUsed && Math.random() < 0.55) {
+      return { actionType: "angel_shield", targetId: target.id };
+    }
+    if (!bot.angelWardUsed && Math.random() < 0.45) {
+      return { actionType: "angel_ward", targetId: target.id };
+    }
+    if (Math.random() < 0.65) {
+      return { actionType: "angel_omen", targetId: target.id };
+    }
+    return { actionType: "skip", targetId: null };
+  }
+
+  // White Lady aids Kampon ng Dilim!
+  const villagers = alive.filter((p) => !isMonsterRole(p.role));
+  const monsters = alive.filter((p) => isMonsterRole(p.role));
+
+  if (!bot.ladyHauntUsed && villagers.length > 0 && Math.random() < 0.55) {
+    return { actionType: "lady_haunt", targetId: pickRandom(villagers).id };
+  }
+  if (!bot.ladyFogUsed && monsters.length > 0 && Math.random() < 0.5) {
+    return { actionType: "lady_fog", targetId: pickRandom(monsters).id };
+  }
+  if (villagers.length > 0 && Math.random() < 0.6) {
+    return { actionType: "lady_chill", targetId: pickRandom(villagers).id };
+  }
+  return { actionType: "skip", targetId: null };
 }

@@ -9,6 +9,7 @@ import {
   savePlayerName,
 } from "@/lib/socket";
 import type {
+  AfterlifeForm,
   ClientGameState,
   NightActionPayload,
   RoomSettings,
@@ -191,6 +192,16 @@ export default function RoomPage({ params }: RoomPageProps) {
     );
   };
 
+  const handleChooseAfterlife = (form: AfterlifeForm) => {
+    getSocket().emit(
+      "game:chooseAfterlife",
+      { roomCode, playerId, form },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res.ok) showTempError(res.error);
+      }
+    );
+  };
+
   const handleSendChat = (text: string, channel: "public" | "monsters") => {
     getSocket().emit("chat:send", { roomCode, playerId, text, channel });
   };
@@ -290,6 +301,7 @@ export default function RoomPage({ params }: RoomPageProps) {
           onNightAction={handleNightAction}
           onVote={handleVote}
           onTanodRevenge={handleTanodRevenge}
+          onChooseAfterlife={handleChooseAfterlife}
           onSendChat={handleSendChat}
           onReturnLobby={handleReturnLobby}
           onLeaveRoom={handleLeaveRoom}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ROLE_ORDER, ROLES } from "@/lib/game/roles";
+import { AFTERLIFE_FORMS, ROLE_ORDER, ROLES } from "@/lib/game/roles";
 import type { Faction, RoleId } from "@/lib/game/types";
 import { RoleCard } from "./RoleCard";
 import { BookOpen, Moon, Sun, Users, X } from "lucide-react";
@@ -152,6 +152,61 @@ export function RoleEncyclopediaModal({
               ))}
             </div>
           )}
+
+          {/* Afterlife Spirits Section */}
+          <div className="border-t border-white/10 pt-5">
+            <h3 className="font-display text-base font-bold text-lantern-300">
+              Afterlife Spirits (Choose When Eliminated!)
+            </h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Eliminated players don&apos;t sit idle—choose whether to help the
+              living Barrio or side with the Enkanto at night!
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {(["guardian_angel", "white_lady"] as const).map((formId) => {
+                const info = AFTERLIFE_FORMS[formId];
+                const isAngel = formId === "guardian_angel";
+                return (
+                  <div
+                    key={formId}
+                    className={`flex gap-3 rounded-xl border p-3.5 ${
+                      isAngel
+                        ? "border-amber-400/35 bg-amber-500/10"
+                        : "border-cyan-400/35 bg-cyan-950/35"
+                    }`}
+                  >
+                    <img
+                      src={info.image}
+                      alt={info.name}
+                      className="h-28 w-20 shrink-0 rounded-lg border border-lantern-400/40 object-cover"
+                    />
+                    <div className="min-w-0 space-y-1.5 text-xs">
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          isAngel
+                            ? "bg-amber-400/20 text-amber-200"
+                            : "bg-cyan-400/20 text-cyan-200"
+                        }`}
+                      >
+                        {info.allyLabel}
+                      </span>
+                      <h4 className="font-display text-base font-bold text-white">
+                        {info.name}
+                      </h4>
+                      <ul className="space-y-1 text-[11px] text-slate-300">
+                        {info.skills.map((s) => (
+                          <li key={s.id}>
+                            <strong className="text-lantern-300">{s.name}</strong> (
+                            {s.uses}): {s.desc}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
     </div>

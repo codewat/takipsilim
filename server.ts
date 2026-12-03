@@ -3,7 +3,11 @@ import os from "node:os";
 import next from "next";
 import { Server as SocketIOServer } from "socket.io";
 import { GameManager } from "./src/lib/game/engine";
-import type { NightActionPayload, RoomSettings } from "./src/lib/game/types";
+import type {
+  AfterlifeForm,
+  NightActionPayload,
+  RoomSettings,
+} from "./src/lib/game/types";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = "0.0.0.0";
@@ -187,6 +191,16 @@ app.prepare().then(() => {
         ack?: (res: { ok: boolean; error?: string }) => void
       ) => {
         ack?.(game.submitTanodRevenge(data.roomCode, data.playerId, data.targetId));
+      }
+    );
+
+    socket.on(
+      "game:chooseAfterlife",
+      (
+        data: { roomCode: string; playerId: string; form: AfterlifeForm },
+        ack?: (res: { ok: boolean; error?: string }) => void
+      ) => {
+        ack?.(game.chooseAfterlife(data.roomCode, data.playerId, data.form));
       }
     );
 

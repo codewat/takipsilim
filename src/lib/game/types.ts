@@ -12,6 +12,8 @@ export type RoleId =
 
 export type Faction = "monsters" | "barrio" | "neutral";
 
+export type AfterlifeForm = "guardian_angel" | "white_lady";
+
 export type GamePhase =
   | "lobby"
   | "role_reveal"
@@ -46,7 +48,12 @@ export interface RoomSettings {
   voteDurationSec: number;
   enableBarrioEvents: boolean;
   revealRoleOnDeath: boolean;
+  enableAfterlife: boolean;
   customDeck: RoleId[] | null;
+  // Mod / Sandbox testing options (Host only)
+  modMode: boolean;
+  hostForcedRole: RoleId | null;
+  modPeekAllRoles: boolean;
 }
 
 export interface Player {
@@ -66,6 +73,12 @@ export interface Player {
   kulamUsed?: boolean;
   eliminatedOnDay?: number;
   eliminatedBy?: string;
+  // Afterlife state (once eliminated)
+  afterlifeForm?: AfterlifeForm | null;
+  angelShieldUsed?: boolean;
+  angelWardUsed?: boolean;
+  ladyHauntUsed?: boolean;
+  ladyFogUsed?: boolean;
 }
 
 export interface ChatMessage {
@@ -101,7 +114,21 @@ export interface PrivateNote {
 }
 
 export interface NightActionPayload {
-  actionType: "kill" | "block" | "inspect" | "protect" | "watch" | "lunas" | "kulam" | "skip";
+  actionType:
+    | "kill"
+    | "block"
+    | "inspect"
+    | "protect"
+    | "watch"
+    | "lunas"
+    | "kulam"
+    | "angel_shield"
+    | "angel_ward"
+    | "angel_omen"
+    | "lady_haunt"
+    | "lady_fog"
+    | "lady_chill"
+    | "skip";
   targetId: string | null;
 }
 
@@ -122,8 +149,9 @@ export interface ClientPlayerView {
   alive: boolean;
   readyForNext: boolean;
   avatarSeed: number;
-  // Only populated if self, dead (with revealRoleOnDeath), fellow monster, or game_over
+  // Only populated if self, dead (with revealRoleOnDeath), fellow monster, modPeek, or game_over
   revealedRole: RoleId | null;
+  afterlifeForm: AfterlifeForm | null;
   eliminatedOnDay?: number;
   eliminatedBy?: string;
 }
@@ -137,6 +165,11 @@ export interface ClientGameState {
   selfId: string;
   selfRole: RoleId | null;
   selfAlive: boolean;
+  selfAfterlifeForm: AfterlifeForm | null;
+  selfAngelShieldUsed: boolean;
+  selfAngelWardUsed: boolean;
+  selfLadyHauntUsed: boolean;
+  selfLadyFogUsed: boolean;
   selfLunasUsed: boolean;
   selfKulamUsed: boolean;
   selfLastProtectedId: string | null;

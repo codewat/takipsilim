@@ -281,3 +281,65 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
 export function isMonsterRole(role: RoleId | null): boolean {
   return role === "manananggal" || role === "tiktik" || role === "sigbin";
 }
+
+export const AFTERLIFE_FORMS = {
+  guardian_angel: {
+    id: "guardian_angel" as const,
+    name: "Guardian Angel",
+    title: "Anghel de la Guarda",
+    allyLabel: "Aids Taumbayan (Villagers)",
+    image: "/cards/guardian_angel.jpg",
+    shortDesc:
+      "Return from above to watch over the living barrio! Shield villagers from monsters, cleanse dark sabotage, and send guiding omens.",
+    skills: [
+      {
+        id: "angel_shield" as const,
+        name: "Divine Shield",
+        uses: "1 use",
+        desc: "Protect 1 living player from a monster attack tonight.",
+      },
+      {
+        id: "angel_ward" as const,
+        name: "Ward of Light",
+        uses: "1 use",
+        desc: "Block Sigbin or White Lady sabotage targeting 1 living player tonight.",
+      },
+      {
+        id: "angel_omen" as const,
+        name: "Angel's Whisper",
+        uses: "Unlimited",
+        desc: "Send a warm protective omen to 1 living player's Clues Notebook.",
+      },
+    ],
+  },
+  white_lady: {
+    id: "white_lady" as const,
+    name: "White Lady",
+    title: "Balete Drive Phantom",
+    allyLabel: "Aids Kampon ng Dilim (Enkanto)",
+    image: "/cards/white_lady.jpg",
+    shortDesc:
+      "Embrace vengeance in the mist! Haunt living villagers to jam their powers, shroud monsters in Balete fog, and chill the barrio's sleep.",
+    skills: [
+      {
+        id: "lady_haunt" as const,
+        name: "Balete Haunt",
+        uses: "1 use",
+        desc: "Terrify 1 living player to block their night power tonight.",
+      },
+      {
+        id: "lady_fog" as const,
+        name: "Phantom Fog",
+        uses: "1 use",
+        desc: "Wrap 1 player in Balete mist—fogging Babaylan's Tawas & hiding visitors from Marites.",
+      },
+      {
+        id: "lady_chill" as const,
+        name: "Eerie Chill",
+        uses: "Unlimited",
+        desc: "Float past 1 living player's window to spook their Clues Notebook.",
+      },
+    ],
+  },
+};
+
