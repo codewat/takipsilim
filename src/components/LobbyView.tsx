@@ -20,6 +20,7 @@ import {
   FlaskConical,
   Lock,
   LogOut,
+  MessageSquareOff,
   Minus,
   Play,
   Plus,
@@ -29,6 +30,7 @@ import {
   Settings2,
   SlidersHorizontal,
   Sparkles,
+  TimerOff,
   Trash2,
   User,
   UserPlus,
@@ -290,7 +292,13 @@ export function LobbyView({
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left Column: Invite QR + Players + Custom Role Picker */}
-        <div className="space-y-6 lg:col-span-8">
+        <div
+          className={`space-y-6 ${
+            state.settings.enableChat
+              ? "lg:col-span-8"
+              : "lg:col-span-10 lg:col-start-2"
+          }`}
+        >
           {/* Room Code & Multi-Device QR Invite Card */}
           <div className="rounded-2xl border border-lantern-400/25 bg-twilight-900/80 p-5 backdrop-blur-md">
             <div className="flex flex-col items-center justify-between gap-5 sm:flex-row">
@@ -399,37 +407,126 @@ export function LobbyView({
               )}
             </div>
 
+            {/* Quick Party Mode Toggles (Host) or Active Mode Badges (Guests) */}
+            {isHost ? (
+              <div className="mb-4 grid gap-2.5 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-twilight-950/70 px-3.5 py-2.5 text-xs transition hover:border-lantern-400/40">
+                  <div className="flex items-center gap-2.5">
+                    <MessageSquareOff
+                      className={`h-4 w-4 shrink-0 ${
+                        !state.settings.enableChat
+                          ? "text-lantern-400"
+                          : "text-slate-400"
+                      }`}
+                    />
+                    <div>
+                      <p className="font-bold text-white">No Chat Mode</p>
+                      <p className="text-[10px] text-slate-400">
+                        Hide chat for in-person talking
+                      </p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={!state.settings.enableChat}
+                    onChange={(e) =>
+                      onUpdateSettings({ enableChat: !e.target.checked })
+                    }
+                    className="h-4 w-4 accent-lantern-400"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-twilight-950/70 px-3.5 py-2.5 text-xs transition hover:border-lantern-400/40">
+                  <div className="flex items-center gap-2.5">
+                    <TimerOff
+                      className={`h-4 w-4 shrink-0 ${
+                        state.settings.noTimerHostControl
+                          ? "text-lantern-400"
+                          : "text-slate-400"
+                      }`}
+                    />
+                    <div>
+                      <p className="font-bold text-white">
+                        No Timer (Host Control)
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        Host manually advances every phase
+                      </p>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={state.settings.noTimerHostControl}
+                    onChange={(e) =>
+                      onUpdateSettings({ noTimerHostControl: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-lantern-400"
+                  />
+                </label>
+              </div>
+            ) : (
+              (!state.settings.enableChat || state.settings.noTimerHostControl) && (
+                <div className="mb-4 flex flex-wrap gap-2">
+                  {!state.settings.enableChat && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-lantern-400/35 bg-lantern-400/10 px-3 py-1 text-[11px] font-bold text-lantern-300">
+                      <MessageSquareOff className="h-3.5 w-3.5" />
+                      No Chat Mode (Talk In Person)
+                    </span>
+                  )}
+                  {state.settings.noTimerHostControl && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-lantern-400/35 bg-lantern-400/10 px-3 py-1 text-[11px] font-bold text-lantern-300">
+                      <TimerOff className="h-3.5 w-3.5" />
+                      No Timer — Host Controls Phases
+                    </span>
+                  )}
+                </div>
+              )
+            )}
+
             {/* Host settings panel */}
             {isHost && showSettings && (
               <div className="mb-4 grid gap-3 rounded-xl border border-white/10 bg-twilight-950/75 p-4 text-xs sm:grid-cols-2">
-                <label className="flex items-center justify-between gap-2">
-                  <span className="text-slate-300">Night Timer (sec)</span>
-                  <input
-                    type="number"
-                    min={15}
-                    max={90}
-                    value={state.settings.nightDurationSec}
-                    onChange={(e) =>
-                      onUpdateSettings({ nightDurationSec: Number(e.target.value) })
-                    }
-                    className="w-20 rounded-lg border border-white/15 bg-twilight-900 px-2 py-1 text-right text-white"
-                  />
-                </label>
-                <label className="flex items-center justify-between gap-2">
-                  <span className="text-slate-300">Discussion Timer (sec)</span>
-                  <input
-                    type="number"
-                    min={25}
-                    max={180}
-                    value={state.settings.discussionDurationSec}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        discussionDurationSec: Number(e.target.value),
-                      })
-                    }
-                    className="w-20 rounded-lg border border-white/15 bg-twilight-900 px-2 py-1 text-right text-white"
-                  />
-                </label>
+                {!state.settings.noTimerHostControl ? (
+                  <>
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="text-slate-300">Night Timer (sec)</span>
+                      <input
+                        type="number"
+                        min={15}
+                        max={90}
+                        value={state.settings.nightDurationSec}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            nightDurationSec: Number(e.target.value),
+                          })
+                        }
+                        className="w-20 rounded-lg border border-white/15 bg-twilight-900 px-2 py-1 text-right text-white"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="text-slate-300">
+                        Discussion Timer (sec)
+                      </span>
+                      <input
+                        type="number"
+                        min={25}
+                        max={180}
+                        value={state.settings.discussionDurationSec}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            discussionDurationSec: Number(e.target.value),
+                          })
+                        }
+                        className="w-20 rounded-lg border border-white/15 bg-twilight-900 px-2 py-1 text-right text-white"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <p className="rounded-lg border border-lantern-400/25 bg-lantern-400/10 px-3 py-2 text-lantern-200 sm:col-span-2">
+                    Timers are OFF — you (Host) have full manual control over
+                    when each phase starts and ends.
+                  </p>
+                )}
                 <label className="flex items-center justify-between gap-2">
                   <span className="text-slate-300">Special Barrio Events</span>
                   <input
@@ -910,8 +1007,9 @@ export function LobbyView({
           )}
         </div>
 
-        {/* Right Column: Lobby Chat */}
-        <div className="flex h-[460px] flex-col rounded-2xl border border-white/10 bg-twilight-900/80 backdrop-blur-md lg:col-span-4 lg:h-auto lg:min-h-[540px]">
+        {/* Right Column: Lobby Chat (hidden when No Chat Mode is enabled) */}
+        {state.settings.enableChat && (
+          <div className="flex h-[460px] flex-col rounded-2xl border border-white/10 bg-twilight-900/80 backdrop-blur-md lg:col-span-4 lg:h-auto lg:min-h-[540px]">
           <div className="border-b border-white/10 px-4 py-3">
             <h3 className="font-display text-sm font-bold tracking-wide text-lantern-300">
               Barrio Porch Chat
@@ -964,6 +1062,7 @@ export function LobbyView({
             </button>
           </form>
         </div>
+        )}
       </div>
     </div>
   );

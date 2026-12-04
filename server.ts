@@ -216,6 +216,16 @@ app.prepare().then(() => {
     );
 
     socket.on(
+      "game:hostAdvance",
+      (
+        data: { roomCode: string; playerId: string },
+        ack?: (res: { ok: boolean; error?: string }) => void
+      ) => {
+        ack?.(game.hostAdvancePhase(data.roomCode, data.playerId));
+      }
+    );
+
+    socket.on(
       "chat:send",
       (data: {
         roomCode: string;

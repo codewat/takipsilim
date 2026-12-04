@@ -17,7 +17,7 @@ export const EVENT_INFO: Record<
   blood_moon: {
     name: "Pulang Buwan (Blood Moon)",
     badge: "Special Event",
-    desc: "An eerie crimson moon rises. Roosters refuse to crow, and tension doubles across the barrio!",
+    desc: "An eerie crimson moon rises! The Albularyo's garlic shield is weakened and CANNOT protect anyone tonight!",
   },
   full_moon: {
     name: "Liwanag ng Buwan (Full Moon)",

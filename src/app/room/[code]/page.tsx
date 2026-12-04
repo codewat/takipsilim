@@ -213,6 +213,16 @@ export default function RoomPage({ params }: RoomPageProps) {
     );
   };
 
+  const handleHostAdvance = () => {
+    getSocket().emit(
+      "game:hostAdvance",
+      { roomCode, playerId },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res.ok) showTempError(res.error);
+      }
+    );
+  };
+
   const handleSendChat = (text: string, channel: "public" | "monsters") => {
     getSocket().emit("chat:send", { roomCode, playerId, text, channel });
   };
@@ -313,6 +323,7 @@ export default function RoomPage({ params }: RoomPageProps) {
           onVote={handleVote}
           onTanodRevenge={handleTanodRevenge}
           onChooseAfterlife={handleChooseAfterlife}
+          onHostAdvance={handleHostAdvance}
           onSendChat={handleSendChat}
           onReturnLobby={handleReturnLobby}
           onLeaveRoom={handleLeaveRoom}

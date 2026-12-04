@@ -49,6 +49,8 @@ export interface RoomSettings {
   enableBarrioEvents: boolean;
   revealRoleOnDeath: boolean;
   enableAfterlife: boolean;
+  enableChat: boolean;
+  noTimerHostControl: boolean;
   customDeck: RoleId[] | null;
   // Mod / Sandbox testing options (Host only — redacted from non-host clients!)
   modMode: boolean;
@@ -191,6 +193,10 @@ export interface ClientGameState {
   selfReadyToSkip: boolean;
   readyToSkipCount: number;
   aliveHumanCount: number;
+  nightSubmittedCount: number;
+  nightExpectedCount: number;
+  voteSubmittedCount: number;
+  voteExpectedCount: number;
   players: ClientPlayerView[];
   monsterTeammates: string[];
   monsterKillVotes: Record<string, string>; // monsterId -> targetId

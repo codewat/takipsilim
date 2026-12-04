@@ -32,9 +32,11 @@ import {
   RotateCcw,
   ScrollText,
   Send,
+  SkipForward,
   Skull,
   Sparkles,
   Sun,
+  TimerOff,
   Trophy,
   User,
   Volume2,
@@ -50,6 +52,7 @@ interface GameBoardProps {
   onVote: (targetId: string) => void;
   onTanodRevenge: (targetId: string | null) => void;
   onChooseAfterlife: (form: AfterlifeForm) => void;
+  onHostAdvance: () => void;
   onSendChat: (text: string, channel: "public" | "monsters") => void;
   onReturnLobby: () => void;
   onLeaveRoom: () => void;
@@ -81,6 +84,7 @@ export function GameBoard({
   onVote,
   onTanodRevenge,
   onChooseAfterlife,
+  onHostAdvance,
   onSendChat,
   onReturnLobby,
   onLeaveRoom,
@@ -308,11 +312,19 @@ export function GameBoard({
               <PhaseIcon className="h-3.5 w-3.5" />
               {phaseMeta.label}
             </span>
-            {state.phaseEndsAt && secondsLeft > 0 && (
+            {state.phaseEndsAt && secondsLeft > 0 ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-twilight-900 px-2.5 py-0.5 font-mono text-xs font-bold text-lantern-300">
                 <Clock className="h-3.5 w-3.5" />
                 {secondsLeft}s
               </span>
+            ) : (
+              state.settings.noTimerHostControl &&
+              state.phase !== "game_over" && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-lantern-400/35 bg-lantern-400/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lantern-300">
+                  <TimerOff className="h-3 w-3" />
+                  Host Control
+                </span>
+              )
             )}
             {isHost && state.settings.modMode && state.settings.modPeekAllRoles && (
               <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
@@ -378,6 +390,69 @@ export function GameBoard({
           </div>
         )}
 
+        {/* HOST PHASE CONTROL BAR (when No Timer / Host Control is enabled) */}
+        {isHost &&
+          state.settings.noTimerHostControl &&
+          state.phase !== "game_over" && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-lantern-400/45 bg-gradient-to-r from-lantern-500/15 via-twilight-900/90 to-twilight-900/90 px-4 py-3 shadow-lg">
+              <div className="flex items-center gap-2.5 text-xs">
+                <Crown className="h-4 w-4 shrink-0 text-lantern-400" />
+                <div>
+                  <p className="font-bold uppercase tracking-wider text-lantern-300">
+                    Host Phase Control (No Timer)
+                  </p>
+                  <p className="text-slate-300">
+                    {state.phase === "role_reveal" &&
+                      "Wait until everyone has peeked at their secret card, then start Night 1."}
+                    {state.phase === "night" &&
+                      `Night Actions Submitted: ${state.nightSubmittedCount} / ${state.nightExpectedCount}`}
+                    {state.phase === "dawn" &&
+                      "Read the Morning Gazette aloud, then advance when ready."}
+                    {state.phase === "tanod_revenge" &&
+                      "Waiting for the Barangay Tanod's buntot pagi pick (or skip)."}
+                    {state.phase === "day_discussion" &&
+                      "Discuss freely in person! Open voting whenever the barrio is ready."}
+                    {state.phase === "day_vote" &&
+                      `Votes Cast: ${state.voteSubmittedCount} / ${state.voteExpectedCount}`}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onHostAdvance}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-lantern-500 to-lantern-300 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-twilight-950 shadow transition hover:brightness-110"
+              >
+                <SkipForward className="h-4 w-4" />
+                {state.phase === "role_reveal" && "Start Night 1"}
+                {state.phase === "night" && "End Night → Dawn"}
+                {state.phase === "dawn" && "Continue → Town Hall"}
+                {state.phase === "tanod_revenge" && "Skip Last Stand"}
+                {state.phase === "day_discussion" && "Open Voting"}
+                {state.phase === "day_vote" && "Tally Votes & Resolve"}
+              </button>
+            </div>
+          )}
+
+        {/* Latest System Announcement Banner (shown when Chat is OFF so No-Chat rooms never miss outcomes!) */}
+        {!state.settings.enableChat &&
+          state.phase !== "role_reveal" &&
+          state.phase !== "game_over" &&
+          (() => {
+            const latestSys = [...state.publicMessages]
+              .reverse()
+              .find((m) => m.senderId === "system");
+            if (!latestSys) return null;
+            return (
+              <div className="mb-4 rounded-xl border border-lantern-400/25 bg-twilight-900/80 px-4 py-2.5 text-xs text-lantern-200">
+                <span className="mr-2 font-bold uppercase tracking-wider text-lantern-400">
+                  Narrator:
+                </span>
+                {latestSys.text}
+              </div>
+            );
+          })()}
+
         {/* Special Barrio Event Banner */}
         {state.currentEvent !== "calm" &&
           (state.phase === "night" || state.phase === "dawn") && (
@@ -424,16 +499,24 @@ export function GameBoard({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={onReady}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-lantern-500 to-lantern-300 px-7 py-3 text-sm font-extrabold uppercase tracking-wider text-twilight-950 shadow-lg transition hover:brightness-110"
-            >
-              <Check className="h-4 w-4" />
-              {selfPlayer?.readyForNext
-                ? "Waiting for other players..."
-                : "I'm Ready — Enter Night 1"}
-            </button>
+            {!state.settings.noTimerHostControl ? (
+              <button
+                type="button"
+                onClick={onReady}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-lantern-500 to-lantern-300 px-7 py-3 text-sm font-extrabold uppercase tracking-wider text-twilight-950 shadow-lg transition hover:brightness-110"
+              >
+                <Check className="h-4 w-4" />
+                {selfPlayer?.readyForNext
+                  ? "Waiting for other players..."
+                  : "I'm Ready — Enter Night 1"}
+              </button>
+            ) : (
+              !isHost && (
+                <p className="text-xs font-semibold text-lantern-300">
+                  Waiting for the Host to start Night 1...
+                </p>
+              )
+            )}
           </div>
         )}
 
@@ -533,11 +616,17 @@ export function GameBoard({
           </div>
         )}
 
-        {/* ACTIVE MATCH TWO-COLUMN LAYOUT */}
+        {/* ACTIVE MATCH LAYOUT (12-col centered when No Chat Mode is active) */}
         {state.phase !== "role_reveal" && state.phase !== "game_over" && (
           <div className="grid gap-5 lg:grid-cols-12">
             {/* LEFT: Phase Stage + Players + Private Notebook */}
-            <div className="space-y-5 lg:col-span-8">
+            <div
+              className={`space-y-5 ${
+                state.settings.enableChat
+                  ? "lg:col-span-8"
+                  : "lg:col-span-10 lg:col-start-2"
+              }`}
+            >
               {/* DEAD SPECTATOR OR AFTERLIFE CHOICE */}
               {!state.selfAlive && state.phase !== "tanod_revenge" && (
                 <>
@@ -715,18 +804,20 @@ export function GameBoard({
                     </div>
                   )}
 
-                  <div className="mt-5 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={onReady}
-                      className="inline-flex items-center gap-2 rounded-xl bg-lantern-400 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-twilight-950 transition hover:bg-lantern-300"
-                    >
-                      <Check className="h-4 w-4" />
-                      {selfPlayer?.readyForNext
-                        ? "Waiting for others..."
-                        : "Continue to Town Hall"}
-                    </button>
-                  </div>
+                  {!state.settings.noTimerHostControl && (
+                    <div className="mt-5 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={onReady}
+                        className="inline-flex items-center gap-2 rounded-xl bg-lantern-400 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-twilight-950 transition hover:bg-lantern-300"
+                      >
+                        <Check className="h-4 w-4" />
+                        {selfPlayer?.readyForNext
+                          ? "Waiting for others..."
+                          : "Continue to Town Hall"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1058,6 +1149,29 @@ export function GameBoard({
                     </div>
                   )}
 
+                  {/* Blood Moon Warning for Albularyo */}
+                  {state.selfRole === "albularyo" &&
+                    state.currentEvent === "blood_moon" && (
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/45 bg-rose-950/50 p-3.5 text-xs text-rose-200">
+                        <p>
+                          <strong>Pulang Buwan (Blood Moon)!</strong> Crimson
+                          moonlight weakened your garlic—you cannot protect anyone
+                          tonight.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNightAction({ actionType: "skip", targetId: null })
+                          }
+                          className="rounded-xl bg-rose-500/30 px-3.5 py-2 text-xs font-bold text-rose-100 hover:bg-rose-500/45"
+                        >
+                          {state.selfNightSubmitted
+                            ? "Resting Tonight ✓"
+                            : "Rest Tonight (Skip)"}
+                        </button>
+                      </div>
+                    )}
+
                   {/* Marites Side-Neighbor Seer (Left OR Right, 1 side per night, 2 nights max) */}
                   {state.selfRole === "marites" ? (
                     <div className="mt-4 space-y-3">
@@ -1160,6 +1274,9 @@ export function GameBoard({
                           })
                           .map((p) => {
                             const selected = state.selfNightTargetId === p.id;
+                            const bloodMoonBlocked =
+                              state.selfRole === "albularyo" &&
+                              state.currentEvent === "blood_moon";
                             const blockedRepeat =
                               state.selfRole === "albularyo" &&
                               state.currentEvent !== "full_moon" &&
@@ -1178,7 +1295,10 @@ export function GameBoard({
                                 key={p.id}
                                 type="button"
                                 disabled={
-                                  blockedRepeat || witchOut || babaylanOut
+                                  bloodMoonBlocked ||
+                                  blockedRepeat ||
+                                  witchOut ||
+                                  babaylanOut
                                 }
                                 onClick={() => handleSelectNightTarget(p.id)}
                                 className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -1245,12 +1365,13 @@ export function GameBoard({
                       Debate & Expose the Monsters!
                     </h2>
                     <p className="text-xs text-slate-300">
-                      Click any villager below to mention them in chat—AI bots will
-                      react to your accusations!
+                      {!state.settings.enableChat
+                        ? "Chat is OFF — discuss face-to-face and expose the monsters!"
+                        : "Click any villager below to mention them in chat—AI bots will react to your accusations!"}
                     </p>
                   </div>
 
-                  {state.selfAlive && (
+                  {state.selfAlive && !state.settings.noTimerHostControl && (
                     <button
                       type="button"
                       onClick={onReady}
@@ -1383,17 +1504,20 @@ export function GameBoard({
                   <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-300">
                     Villagers ({alivePlayers.length} Alive • {deadPlayers.length} Fallen)
                   </h3>
-                  {state.phase === "day_discussion" && state.selfAlive && (
-                    <span className="text-[11px] text-slate-400">
-                      Tap a name to mention in chat
-                    </span>
-                  )}
+                  {state.phase === "day_discussion" &&
+                    state.selfAlive &&
+                    state.settings.enableChat && (
+                      <span className="text-[11px] text-slate-400">
+                        Tap a name to mention in chat
+                      </span>
+                    )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
                   {state.players.map((p) => {
                     const roleInfo = p.revealedRole ? ROLES[p.revealedRole] : null;
                     const clickable =
+                      state.settings.enableChat &&
                       state.phase === "day_discussion" &&
                       state.selfAlive &&
                       p.alive &&
@@ -1474,8 +1598,9 @@ export function GameBoard({
               </div>
             </div>
 
-            {/* RIGHT: Live Chat (Barrio Chat + Monster Whisper) */}
-            <div className="flex h-[480px] flex-col rounded-2xl border border-white/10 bg-twilight-900/85 backdrop-blur-md lg:col-span-4 lg:h-[calc(100vh-110px)] lg:sticky lg:top-[76px]">
+            {/* RIGHT: Live Chat (Barrio Chat + Monster Whisper — hidden in No Chat Mode) */}
+            {state.settings.enableChat && (
+              <div className="flex h-[480px] flex-col rounded-2xl border border-white/10 bg-twilight-900/85 backdrop-blur-md lg:col-span-4 lg:h-[calc(100vh-110px)] lg:sticky lg:top-[76px]">
               {/* Tabs */}
               <div className="flex border-b border-white/10 p-1.5">
                 <button
@@ -1584,6 +1709,7 @@ export function GameBoard({
                 </div>
               </form>
             </div>
+            )}
           </div>
         )}
       </main>

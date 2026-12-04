@@ -45,6 +45,8 @@ const DEFAULT_SETTINGS: RoomSettings = {
   enableBarrioEvents: true,
   revealRoleOnDeath: true,
   enableAfterlife: true,
+  enableChat: true,
+  noTimerHostControl: false,
   customDeck: null,
   modMode: false,
   hostForcedRole: null,
@@ -277,6 +279,19 @@ export class GameManager {
     const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
     const { leftId, rightId } = this.getNeighborIds(room, self.id);
 
+    const nightExpectedActors = room.players.filter(
+      (p) =>
+        p.alive ||
+        (room.settings.enableAfterlife && !p.alive && Boolean(p.afterlifeForm))
+    );
+    const nightSubmittedCount = nightExpectedActors.filter((p) =>
+      room.nightActions.has(p.id)
+    ).length;
+    const aliveAll = room.players.filter((p) => p.alive);
+    const voteSubmittedCount = aliveAll.filter((p) =>
+      Boolean(room.dayVotes[p.id])
+    ).length;
+
     const clientSettings: RoomSettings = self.isHost
       ? room.settings
       : {
@@ -317,6 +332,10 @@ export class GameManager {
       selfReadyToSkip: room.readyToSkipIds.has(self.id),
       readyToSkipCount: room.readyToSkipIds.size,
       aliveHumanCount: aliveHumans.length,
+      nightSubmittedCount,
+      nightExpectedCount: nightExpectedActors.length,
+      voteSubmittedCount,
+      voteExpectedCount: aliveAll.length,
       players,
       monsterTeammates,
       monsterKillVotes: selfIsMonster ? { ...room.monsterKillVotes } : {},
@@ -857,7 +876,9 @@ export class GameManager {
 
     room.phase = "role_reveal";
     const revealMs = 10_000;
-    room.phaseEndsAt = Date.now() + revealMs;
+    room.phaseEndsAt = room.settings.noTimerHostControl
+      ? null
+      : Date.now() + revealMs;
 
     this.addSystemMessage(
       room,
@@ -870,7 +891,46 @@ export class GameManager {
     );
 
     this.broadcast(room);
-    room.phaseTimer = setTimeout(() => this.startNight(room), revealMs);
+    if (!room.settings.noTimerHostControl) {
+      room.phaseTimer = setTimeout(() => this.startNight(room), revealMs);
+    }
+  }
+
+  public hostAdvancePhase(
+    roomCode: string,
+    requesterId: string
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return { ok: false, error: "Room not found." };
+    const req = room.players.find((p) => p.id === requesterId);
+    if (!req?.isHost) {
+      return { ok: false, error: "Only the Host can manually advance phases." };
+    }
+
+    switch (room.phase) {
+      case "role_reveal":
+        this.clearAllTimers(room);
+        this.startNight(room);
+        return { ok: true };
+      case "night":
+        this.resolveNight(room);
+        return { ok: true };
+      case "dawn":
+        this.proceedAfterDawn(room);
+        return { ok: true };
+      case "tanod_revenge":
+        this.resolveTanodRevengeInternal(room, null);
+        return { ok: true };
+      case "day_discussion":
+        this.clearAllTimers(room);
+        this.startDayVote(room);
+        return { ok: true };
+      case "day_vote":
+        this.resolveDayVote(room);
+        return { ok: true };
+      default:
+        return { ok: false, error: "Cannot advance from this phase." };
+    }
   }
 
   public markReady(roomCode: string, playerId: string): void {
@@ -884,7 +944,7 @@ export class GameManager {
       const allHumansReady = room.players
         .filter((p) => !p.isBot && p.connected)
         .every((p) => p.readyForNext);
-      if (allHumansReady) {
+      if (allHumansReady && !room.settings.noTimerHostControl) {
         this.clearPhaseTimer(room);
         this.startNight(room);
         return;
@@ -898,7 +958,7 @@ export class GameManager {
       const allHumansReady = room.players
         .filter((p) => !p.isBot && p.connected)
         .every((p) => p.readyForNext);
-      if (allHumansReady) {
+      if (allHumansReady && !room.settings.noTimerHostControl) {
         this.clearPhaseTimer(room);
         this.proceedAfterDawn(room);
         return;
@@ -915,6 +975,7 @@ export class GameManager {
       }
       const aliveHumans = room.players.filter((p) => !p.isBot && p.alive && p.connected);
       if (
+        !room.settings.noTimerHostControl &&
         aliveHumans.length > 0 &&
         aliveHumans.every((p) => room.readyToSkipIds.has(p.id))
       ) {
@@ -947,7 +1008,9 @@ export class GameManager {
     }
 
     const durationMs = room.settings.nightDurationSec * 1000;
-    room.phaseEndsAt = Date.now() + durationMs;
+    room.phaseEndsAt = room.settings.noTimerHostControl
+      ? null
+      : Date.now() + durationMs;
 
     const eventBanner =
       room.currentEvent !== "calm"
@@ -1036,7 +1099,9 @@ export class GameManager {
     }
 
     this.broadcast(room);
-    room.phaseTimer = setTimeout(() => this.resolveNight(room), durationMs);
+    if (!room.settings.noTimerHostControl) {
+      room.phaseTimer = setTimeout(() => this.resolveNight(room), durationMs);
+    }
   }
 
   public chooseAfterlife(
@@ -1147,6 +1212,19 @@ export class GameManager {
       return { ok: true };
     }
 
+    // Blood Moon weakens Albularyo garlic shield!
+    if (
+      player.role === "albularyo" &&
+      payload.actionType === "protect" &&
+      room.currentEvent === "blood_moon"
+    ) {
+      return {
+        ok: false,
+        error:
+          "Pulang Buwan (Blood Moon)! Your garlic shield is weakened and cannot protect anyone tonight!",
+      };
+    }
+
     // Validate Albularyo repeat protect rule (unless Full Moon)
     if (
       player.role === "albularyo" &&
@@ -1203,6 +1281,7 @@ export class GameManager {
 
   private checkNightEarlyResolve(room: InternalRoom): void {
     if (room.phase !== "night") return;
+    if (room.settings.noTimerHostControl) return;
     const activeActors = room.players.filter(
       (p) =>
         p.alive ||
@@ -1392,9 +1471,13 @@ export class GameManager {
     let albularyoActor: Player | null = null;
     let albularyoTargetId: string | null = null;
 
-    // 2. Albularyo protection
+    // 2. Albularyo protection (disabled during Blood Moon!)
     const albularyo = room.players.find((p) => p.alive && p.role === "albularyo");
-    if (albularyo && !blockedPlayerIds.has(albularyo.id)) {
+    if (
+      albularyo &&
+      !blockedPlayerIds.has(albularyo.id) &&
+      room.currentEvent !== "blood_moon"
+    ) {
       const act = room.nightActions.get(albularyo.id);
       if (act?.actionType === "protect" && act.targetId) {
         protectedByGarlic.add(act.targetId);
@@ -1737,10 +1820,14 @@ export class GameManager {
       p.readyForNext = p.isBot;
     }
     const dawnMs = 8_000;
-    room.phaseEndsAt = Date.now() + dawnMs;
+    room.phaseEndsAt = room.settings.noTimerHostControl
+      ? null
+      : Date.now() + dawnMs;
     this.broadcast(room);
 
-    room.phaseTimer = setTimeout(() => this.proceedAfterDawn(room), dawnMs);
+    if (!room.settings.noTimerHostControl) {
+      room.phaseTimer = setTimeout(() => this.proceedAfterDawn(room), dawnMs);
+    }
   }
 
   private proceedAfterDawn(room: InternalRoom): void {
@@ -1769,7 +1856,9 @@ export class GameManager {
 
     room.phase = "tanod_revenge";
     const durationMs = 15_000;
-    room.phaseEndsAt = Date.now() + durationMs;
+    room.phaseEndsAt = room.settings.noTimerHostControl
+      ? null
+      : Date.now() + durationMs;
 
     this.addSystemMessage(
       room,
@@ -1788,7 +1877,7 @@ export class GameManager {
         },
         3000
       );
-    } else {
+    } else if (!room.settings.noTimerHostControl) {
       room.phaseTimer = setTimeout(() => {
         this.resolveTanodRevengeInternal(room, null);
       }, durationMs);
@@ -1858,11 +1947,15 @@ export class GameManager {
     room.phase = "day_discussion";
     room.readyToSkipIds.clear();
     const durationMs = room.settings.discussionDurationSec * 1000;
-    room.phaseEndsAt = Date.now() + durationMs;
+    room.phaseEndsAt = room.settings.noTimerHostControl
+      ? null
+      : Date.now() + durationMs;
 
     this.addSystemMessage(
       room,
-      `Barrio Town Hall (Day ${room.dayNumber}): Share your clues, interrogate suspects, and click "Ready to Vote" when prepared!`
+      room.settings.noTimerHostControl
+        ? `Barrio Town Hall (Day ${room.dayNumber}): Discuss freely! The Host will open Barrio Trial voting when everyone is ready.`
+        : `Barrio Town Hall (Day ${room.dayNumber}): Share your clues, interrogate suspects, and click "Ready to Vote" when prepared!`
     );
 
     // Reset per-day bot speech counters
@@ -1870,75 +1963,79 @@ export class GameManager {
       mem.spokenThisDay = 0;
     }
 
-    // Schedule smart bot discussion messages
-    const aliveBots = shuffle(room.players.filter((p) => p.isBot && p.alive));
-    const recentDeaths = room.lastNightReport?.deaths ?? [];
+    // Schedule smart bot discussion messages (only if in-game chat is enabled!)
+    if (room.settings.enableChat) {
+      const aliveBots = shuffle(room.players.filter((p) => p.isBot && p.alive));
+      const recentDeaths = room.lastNightReport?.deaths ?? [];
 
-    // Prioritize Babaylan / Marites bots who have hot intel to speak earlier
-    aliveBots.sort((a, b) => {
-      const aHot = a.role === "babaylan" || a.role === "marites" ? -1 : 0;
-      const bHot = b.role === "babaylan" || b.role === "marites" ? -1 : 0;
-      return aHot - bHot;
-    });
+      // Prioritize Babaylan / Marites bots who have hot intel to speak earlier
+      aliveBots.sort((a, b) => {
+        const aHot = a.role === "babaylan" || a.role === "marites" ? -1 : 0;
+        const bHot = b.role === "babaylan" || b.role === "marites" ? -1 : 0;
+        return aHot - bHot;
+      });
 
-    const speakers = aliveBots.slice(0, Math.min(aliveBots.length, 6));
-    speakers.forEach((bot, idx) => {
-      const delay = 2200 + idx * 4200 + Math.floor(Math.random() * 1800);
-      if (delay >= durationMs - 2000) return;
+      const speakers = aliveBots.slice(0, Math.min(aliveBots.length, 6));
+      speakers.forEach((bot, idx) => {
+        const delay = 2200 + idx * 4200 + Math.floor(Math.random() * 1800);
+        if (!room.settings.noTimerHostControl && delay >= durationMs - 2000) return;
 
-      this.scheduleBotTimer(
-        room,
-        () => {
-          if (room.phase !== "day_discussion" || !bot.alive) return;
-          const mem = room.botMemories.get(bot.id) ?? createBotMemory();
-          const line = generateBotDayLine(
-            bot,
-            room.players,
-            mem,
-            room.dayNumber,
-            recentDeaths
-          );
-          if (!line) return;
-          mem.spokenThisDay += 1;
+        this.scheduleBotTimer(
+          room,
+          () => {
+            if (room.phase !== "day_discussion" || !bot.alive) return;
+            const mem = room.botMemories.get(bot.id) ?? createBotMemory();
+            const line = generateBotDayLine(
+              bot,
+              room.players,
+              mem,
+              room.dayNumber,
+              recentDeaths
+            );
+            if (!line) return;
+            mem.spokenThisDay += 1;
 
-          room.publicMessages.push({
-            id: uid(),
-            senderId: bot.id,
-            senderName: bot.name,
-            senderIsBot: true,
-            channel: "public",
-            text: line.text,
-            timestamp: Date.now(),
-          });
+            room.publicMessages.push({
+              id: uid(),
+              senderId: bot.id,
+              senderName: bot.name,
+              senderIsBot: true,
+              channel: "public",
+              text: line.text,
+              timestamp: Date.now(),
+            });
 
-          // Other bots hear accusations and adjust suspicion!
-          if (line.accusedId) {
-            for (const other of room.players) {
-              if (!other.isBot || !other.alive || other.id === bot.id) continue;
-              const oMem = room.botMemories.get(other.id);
-              if (!oMem) continue;
-              const weight =
-                bot.role === "babaylan" || bot.role === "marites" ? 28 : 12;
-              adjustSuspicion(oMem, line.accusedId, weight);
+            // Other bots hear accusations and adjust suspicion!
+            if (line.accusedId) {
+              for (const other of room.players) {
+                if (!other.isBot || !other.alive || other.id === bot.id) continue;
+                const oMem = room.botMemories.get(other.id);
+                if (!oMem) continue;
+                const weight =
+                  bot.role === "babaylan" || bot.role === "marites" ? 28 : 12;
+                adjustSuspicion(oMem, line.accusedId, weight);
+              }
             }
-          }
-          if (line.clearedId) {
-            for (const other of room.players) {
-              if (!other.isBot || !other.alive || other.id === bot.id) continue;
-              const oMem = room.botMemories.get(other.id);
-              if (!oMem) continue;
-              adjustSuspicion(oMem, line.clearedId, -18);
+            if (line.clearedId) {
+              for (const other of room.players) {
+                if (!other.isBot || !other.alive || other.id === bot.id) continue;
+                const oMem = room.botMemories.get(other.id);
+                if (!oMem) continue;
+                adjustSuspicion(oMem, line.clearedId, -18);
+              }
             }
-          }
 
-          this.broadcast(room);
-        },
-        delay
-      );
-    });
+            this.broadcast(room);
+          },
+          delay
+        );
+      });
+    }
 
     this.broadcast(room);
-    room.phaseTimer = setTimeout(() => this.startDayVote(room), durationMs);
+    if (!room.settings.noTimerHostControl) {
+      room.phaseTimer = setTimeout(() => this.startDayVote(room), durationMs);
+    }
   }
 
   public sendChat(
@@ -1948,7 +2045,7 @@ export class GameManager {
     channel: "public" | "monsters"
   ): void {
     const room = this.rooms.get(roomCode.toUpperCase());
-    if (!room) return;
+    if (!room || !room.settings.enableChat) return;
     const player = room.players.find((p) => p.id === playerId);
     if (!player) return;
 
@@ -2052,7 +2149,9 @@ export class GameManager {
     room.dayVotes = {};
     room.readyToSkipIds.clear();
     const durationMs = room.settings.voteDurationSec * 1000;
-    room.phaseEndsAt = Date.now() + durationMs;
+    room.phaseEndsAt = room.settings.noTimerHostControl
+      ? null
+      : Date.now() + durationMs;
 
     this.addSystemMessage(
       room,
@@ -2081,7 +2180,9 @@ export class GameManager {
     });
 
     this.broadcast(room);
-    room.phaseTimer = setTimeout(() => this.resolveDayVote(room), durationMs);
+    if (!room.settings.noTimerHostControl) {
+      room.phaseTimer = setTimeout(() => this.resolveDayVote(room), durationMs);
+    }
   }
 
   public submitDayVote(
@@ -2109,6 +2210,7 @@ export class GameManager {
 
   private checkVoteEarlyResolve(room: InternalRoom): void {
     if (room.phase !== "day_vote") return;
+    if (room.settings.noTimerHostControl) return;
     const alive = room.players.filter((p) => p.alive);
     const allHumansVoted = alive
       .filter((p) => !p.isBot && p.connected)
