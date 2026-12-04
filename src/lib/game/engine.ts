@@ -1592,11 +1592,12 @@ export class GameManager {
         if (target) {
           recordVisit(witch.id, target.id);
           if (isMonsterRole(target.role)) {
+            witch.kulamUsed = true;
             this.addPrivateNote(room, witch.id, {
               night: room.dayNumber,
-              title: "Already an Enkanto!",
-              message: `${target.name} already carries Kampon ng Dilim blood! Your Kulam curse was preserved for another night.`,
-              tone: "info",
+              title: "Kulam Wasted — Already an Enkanto!",
+              message: `${target.name} already carries Kampon ng Dilim blood! Your curse had no effect and your one-time Kulam has been spent.`,
+              tone: "warning",
             });
           } else {
             target.role = "tiktik";

@@ -170,7 +170,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Enigmatic dark barrio witch who can cast a forbidden Kulam curse to transform a living villager into an Enkanto!",
     nightActionDesc:
-      "Once per game, cast Kulam on 1 living villager to turn them into an Enkanto (Tiktik) who joins Kampon ng Dilim! (If you pick someone who is already an Enkanto, your curse isn't wasted.)",
+      "Once per game, cast Kulam on 1 living player to turn them into an Enkanto (Tiktik) who joins Kampon ng Dilim! Careful: if you target someone who is already Kampon ng Dilim, it has no effect and your curse is wasted.",
     winCondition:
       "Help Kampon ng Dilim take over the barrio—you win alongside the Enkanto!",
     comedyFlavor:
