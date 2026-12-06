@@ -81,6 +81,13 @@ export function pickBotNightAction(
 
     case "sigbin": {
       const target = pickRandom(aliveOthers);
+      const aliveMonstersCount = players.filter(
+        (p) => p.alive && isMonsterRole(p.role)
+      ).length;
+      // If Sigbin is the last Enkanto left, always Hunt (kill); otherwise mix Sabotage & Hunt
+      if (aliveMonstersCount <= 1 || Math.random() < 0.3) {
+        return { actionType: "kill", targetId: target.id };
+      }
       return { actionType: "block", targetId: target.id };
     }
 

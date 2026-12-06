@@ -47,13 +47,13 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Chaotic kangaroo-goat cryptid that walks backward and scrambles one villager's night power.",
     nightActionDesc:
-      "Pick a player to roleblock tonight—stopping them from healing, purifying, or peeking! You only sense how many Enkanto are alive, not who they are.",
+      "Each night, choose between Sabotage (block 1 player's night power) OR Hunt (join the midnight kill vote—crucial if you're the last Enkanto left!).",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside Kampon ng Dilim.",
     comedyFlavor:
       "Half kangaroo, half goat, 100% menace. Eats charcoal and ruins the Albularyo's garlic ritual.",
     hasNightAction: true,
-    nightActionLabel: "Sabotage Power",
+    nightActionLabel: "Sabotage or Hunt",
   },
   babaylan: {
     id: "babaylan",

@@ -111,9 +111,6 @@ export function LobbyView({
     if (!isCustomDeck) return { valid: true, reason: null as string | null };
     const deck = state.settings.customDeck ?? [];
     const monsterCount = deck.filter((r) => isMonsterRole(r)).length;
-    const predatorCount = deck.filter(
-      (r) => r === "manananggal" || r === "tiktik"
-    ).length;
     const nonMonsterCount = deck.length - monsterCount;
 
     if (deck.length !== state.players.length) {
@@ -122,10 +119,10 @@ export function LobbyView({
         reason: `Selected ${deck.length} card${deck.length === 1 ? "" : "s"}, need ${state.players.length} to match players.`,
       };
     }
-    if (predatorCount < 1) {
+    if (monsterCount < 1) {
       return {
         valid: false,
-        reason: "Include at least 1 Manananggal or Tiktik to hunt at night.",
+        reason: "Include at least 1 Monster (Manananggal, Tiktik, or Sigbin).",
       };
     }
     if (monsterCount >= nonMonsterCount) {

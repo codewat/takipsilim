@@ -724,15 +724,12 @@ export class GameManager {
         };
       }
       const monsterCount = deck.filter((r) => isMonsterRole(r)).length;
-      const predatorCount = deck.filter(
-        (r) => r === "manananggal" || r === "tiktik"
-      ).length;
       const nonMonsterCount = deck.length - monsterCount;
-      if (monsterCount < 1 || predatorCount < 1) {
+      if (monsterCount < 1) {
         return {
           ok: false,
           error:
-            "Custom Role Deck needs at least 1 hunting Monster (Manananggal or Tiktik)!",
+            "Custom Role Deck needs at least 1 Monster (Manananggal, Tiktik, or Sigbin)!",
         };
       }
       if (monsterCount >= nonMonsterCount) {
@@ -1239,6 +1236,8 @@ export class GameManager {
       payload.targetId
     ) {
       room.monsterKillVotes[player.id] = payload.targetId;
+    } else {
+      delete room.monsterKillVotes[player.id];
     }
 
     this.broadcast(room);

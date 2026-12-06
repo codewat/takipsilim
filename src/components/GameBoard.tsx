@@ -95,6 +95,7 @@ export function GameBoard({
   const [muted, setMuted] = useState(false);
   const [showMyCard, setShowMyCard] = useState(false);
   const [chatInput, setChatInput] = useState("");
+  const [sigbinMode, setSigbinMode] = useState<"block" | "kill">("block");
   const [angelSkill, setAngelSkill] = useState<
     "angel_shield" | "angel_ward" | "angel_omen"
   >("angel_shield");
@@ -130,6 +131,17 @@ export function GameBoard({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeMessages.length]);
+
+  // Auto-default Sigbin to Hunt (kill) if it's the last Enkanto standing
+  useEffect(() => {
+    if (
+      state.selfRole === "sigbin" &&
+      state.aliveMonsterCount === 1 &&
+      !state.selfNightSubmitted
+    ) {
+      setSigbinMode("kill");
+    }
+  }, [state.selfRole, state.aliveMonsterCount, state.selfNightSubmitted, state.dayNumber]);
 
   // Auto-select available afterlife skill if one was used
   useEffect(() => {
@@ -195,7 +207,7 @@ export function GameBoard({
         onNightAction({ actionType: "kill", targetId });
         break;
       case "sigbin":
-        onNightAction({ actionType: "block", targetId });
+        onNightAction({ actionType: sigbinMode, targetId });
         break;
       case "babaylan":
         onNightAction({ actionType: "purify", targetId });
@@ -1079,6 +1091,35 @@ export function GameBoard({
                       </span>
                     )}
                   </div>
+
+                  {/* Sigbin Mode Switcher (Sabotage Block OR Hunt Kill) */}
+                  {state.selfRole === "sigbin" && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSigbinMode("block")}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                          sigbinMode === "block"
+                            ? "border-amber-400 bg-amber-500/25 text-amber-100"
+                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        Sabotage Power (Block)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSigbinMode("kill")}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                          sigbinMode === "kill"
+                            ? "border-rose-400 bg-rose-500/25 text-rose-100"
+                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        Hunt Victim (Kill)
+                        {state.aliveMonsterCount === 1 ? " • Recommended!" : ""}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Mangkukulam Status & Skip */}
                   {state.selfRole === "mangkukulam" && (
