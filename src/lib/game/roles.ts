@@ -11,7 +11,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Lead nocturnal hunter. Leaves their lower half behind the sari-sari store to swoop down on a villager each night.",
     nightActionDesc:
-      "Choose a target to hunt tonight. Coordinate with your fellow monsters in Monster Whisper.",
+      "Choose a target to hunt tonight. You do NOT know who the other Enkanto are—use your Dark Sense count to avoid hunting your own pack!",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers before they banish all Kampon ng Dilim.",
     comedyFlavor:
@@ -29,7 +29,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Cunning nocturnal Enkanto that hunts alongside the Manananggal—and the monstrous form villagers turn into when cursed by the Mangkukulam!",
     nightActionDesc:
-      "Vote on tonight's victim with Kampon ng Dilim in Monster Whisper. Watch out for the Babaylan's purification ritual!",
+      "Vote on tonight's victim in the dark. You only know how many Enkanto are alive—not who they are! Watch out for the Babaylan's purification ritual.",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside your fellow monsters.",
     comedyFlavor:
@@ -47,7 +47,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Chaotic kangaroo-goat cryptid that walks backward and scrambles one villager's night power.",
     nightActionDesc:
-      "Pick a player to roleblock tonight—stopping them from healing, inspecting, or spying! (Also chats with monsters.)",
+      "Pick a player to roleblock tonight—stopping them from healing, purifying, or peeking! You only sense how many Enkanto are alive, not who they are.",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside Kampon ng Dilim.",
     comedyFlavor:

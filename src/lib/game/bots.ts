@@ -63,11 +63,9 @@ export function pickBotNightAction(
   players: Player[],
   mem: BotMemory,
   dayNumber: number,
-  monsterKillVotes: Record<string, string>,
   canRepeatProtect: boolean
 ): NightActionPayload {
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
-  const aliveNonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
 
   if (!bot.role || aliveOthers.length === 0) {
     return { actionType: "skip", targetId: null };
@@ -76,26 +74,13 @@ export function pickBotNightAction(
   switch (bot.role) {
     case "manananggal":
     case "tiktik": {
-      if (aliveNonMonsters.length === 0) {
-        return { actionType: "skip", targetId: null };
-      }
-      // Check if a monster teammate already picked a valid victim — 70% chance to coordinate
-      const existingTargets = Object.values(monsterKillVotes).filter((tid) =>
-        aliveNonMonsters.some((p) => p.id === tid)
-      );
-      if (existingTargets.length > 0 && Math.random() < 0.75) {
-        return { actionType: "kill", targetId: pickRandom(existingTargets) };
-      }
-      // Otherwise prefer noisy/threatening targets (highest suspicion against monsters or random)
-      const target = pickRandom(aliveNonMonsters);
+      // Blind pack: monsters don't know who fellow monsters are!
+      const target = pickRandom(aliveOthers);
       return { actionType: "kill", targetId: target.id };
     }
 
     case "sigbin": {
-      if (aliveNonMonsters.length === 0) {
-        return { actionType: "skip", targetId: null };
-      }
-      const target = pickRandom(aliveNonMonsters);
+      const target = pickRandom(aliveOthers);
       return { actionType: "block", targetId: target.id };
     }
 
@@ -175,14 +160,12 @@ export function pickBotDayVote(
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
   if (aliveOthers.length === 0) return "SKIP";
 
-  // Monsters & Mangkukulam vote for non-monsters (preferring whoever is drawing heat)
+  // Blind Monsters & Mangkukulam vote to blend in (preferring whoever is drawing heat)
   if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
-    const nonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
-    if (nonMonsters.length === 0) return "SKIP";
-    const sorted = [...nonMonsters].sort(
+    const sorted = [...aliveOthers].sort(
       (a, b) => (mem.suspicion[b.id] ?? 0) - (mem.suspicion[a.id] ?? 0)
     );
-    return Math.random() < 0.7 ? sorted[0].id : pickRandom(nonMonsters).id;
+    return Math.random() < 0.7 ? sorted[0].id : pickRandom(aliveOthers).id;
   }
 
   // Tikbalang votes chaotically to look suspicious
@@ -308,10 +291,9 @@ export function generateBotDayLine(
     return { text: pickRandom(baitLines) };
   }
 
-  // 5. Monster or Mangkukulam bluffing & framing a villager
+  // 5. Monster or Mangkukulam bluffing & framing someone (blind to fellow monsters!)
   if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
-    const targets = aliveOthers.filter((p) => !isMonsterRole(p.role));
-    const target = targets.length > 0 ? pickRandom(targets) : pickRandom(aliveOthers);
+    const target = pickRandom(aliveOthers);
     const bluffs = [
       `Not gonna lie, ${target.name} has been suspiciously quiet since sunrise. Checking your basement, ${target.name}?`,
       `Wait a minute—why did ${target.name} smell like bat wings and sulfur earlier? Just asking questions!`,

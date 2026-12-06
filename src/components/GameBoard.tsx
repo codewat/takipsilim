@@ -94,7 +94,6 @@ export function GameBoard({
   const secondsLeft = useCountdown(state.phaseEndsAt);
   const [muted, setMuted] = useState(false);
   const [showMyCard, setShowMyCard] = useState(false);
-  const [chatTab, setChatTab] = useState<"public" | "monsters">("public");
   const [chatInput, setChatInput] = useState("");
   const [angelSkill, setAngelSkill] = useState<
     "angel_shield" | "angel_ward" | "angel_omen"
@@ -115,28 +114,22 @@ export function GameBoard({
     if (prevPhaseRef.current !== state.phase) {
       if (state.phase === "night") {
         playNightfallSfx();
-        if (selfIsMonster && state.selfAlive) {
-          setChatTab("monsters");
-        }
       } else if (state.phase === "dawn") {
         playDawnSfx();
-        setChatTab("public");
       } else if (state.phase === "day_vote") {
         playVoteSfx();
       } else if (state.phase === "game_over") {
         playVictorySfx();
-        setChatTab("public");
       }
       prevPhaseRef.current = state.phase;
     }
-  }, [state.phase, selfIsMonster, state.selfAlive]);
+  }, [state.phase]);
 
   // Auto-scroll chat
-  const activeMessages =
-    chatTab === "monsters" ? state.monsterMessages : state.publicMessages;
+  const activeMessages = state.publicMessages;
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeMessages.length, chatTab]);
+  }, [activeMessages.length]);
 
   // Auto-select available afterlife skill if one was used
   useEffect(() => {
@@ -178,32 +171,20 @@ export function GameBoard({
     return map;
   }, [state.dayVotes]);
 
-  const monsterVoteCounts = useMemo(() => {
-    const map: Record<string, string[]> = {};
-    for (const [mId, tId] of Object.entries(state.monsterKillVotes)) {
-      const mName = state.players.find((p) => p.id === mId)?.name ?? "Monster";
-      map[tId] = [...(map[tId] ?? []), mName];
-    }
-    return map;
-  }, [state.monsterKillVotes, state.players]);
-
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-    onSendChat(chatInput, chatTab);
+    onSendChat(chatInput, "public");
     setChatInput("");
   };
 
   const canSendInCurrentTab = useMemo(() => {
-    if (chatTab === "monsters") {
-      return selfIsMonster && state.selfAlive && state.phase !== "game_over";
-    }
     if (state.phase === "game_over") return true;
     if (state.phase === "day_discussion" || state.phase === "day_vote") {
       return state.selfAlive;
     }
     return false;
-  }, [chatTab, selfIsMonster, state.selfAlive, state.phase]);
+  }, [state.selfAlive, state.phase]);
 
   // Helper for night action buttons
   const handleSelectNightTarget = (targetId: string) => {
@@ -481,20 +462,16 @@ export function GameBoard({
 
             <RoleCard roleId={state.selfRole} />
 
-            {selfIsMonster && state.monsterTeammates.length > 0 && (
-              <div className="rounded-xl border border-blood-500/40 bg-blood-600/15 p-3.5 text-xs text-rose-200">
-                <p className="font-bold uppercase tracking-wider text-rose-300">
-                  Fellow Kampon ng Dilim
+            {selfIsMonster && state.aliveMonsterCount !== null && (
+              <div className="rounded-xl border border-blood-500/45 bg-blood-600/15 p-3.5 text-xs text-rose-200">
+                <p className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-rose-300">
+                  <Flame className="h-3.5 w-3.5" />
+                  Dark Sense: {state.aliveMonsterCount} Kampon ng Dilim Alive
                 </p>
-                <p className="mt-1">
-                  {state.monsterTeammates
-                    .map((id) => {
-                      const p = state.players.find((pl) => pl.id === id);
-                      if (!p) return "";
-                      const rName = p.revealedRole ? ROLES[p.revealedRole].name : "Monster";
-                      return `${p.name} (${rName})`;
-                    })
-                    .join(" • ")}
+                <p className="mt-1 text-rose-100/90">
+                  You do <strong>not</strong> know who the other Enkanto are! Watch
+                  your Dark Sense count and Secret Clues Notebook for conversion or
+                  purification tremors.
                 </p>
               </div>
             )}
@@ -627,6 +604,25 @@ export function GameBoard({
                   : "lg:col-span-10 lg:col-start-2"
               }`}
             >
+              {/* DARK SENSE STATUS FOR LIVING MONSTERS (count only, identities hidden!) */}
+              {selfIsMonster &&
+                state.selfAlive &&
+                state.aliveMonsterCount !== null && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blood-500/40 bg-blood-600/15 px-4 py-3 text-xs text-rose-100">
+                    <div className="flex items-center gap-2">
+                      <Flame className="h-4 w-4 shrink-0 text-rose-400" />
+                      <div>
+                        <strong className="uppercase tracking-wider text-rose-300">
+                          Dark Sense: {state.aliveMonsterCount} Enkanto Alive
+                        </strong>
+                        <p className="text-[11px] text-rose-200/80">
+                          Fellow Enkanto identities are hidden — check your Clues
+                          Notebook if someone gets converted or purified!
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
               {/* DEAD SPECTATOR OR AFTERLIFE CHOICE */}
               {!state.selfAlive && state.phase !== "tanod_revenge" && (
                 <>
@@ -1259,16 +1255,9 @@ export function GameBoard({
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                         {alivePlayers
                           .filter((p) => {
-                            // Albularyo can target self; everyone else targets others
+                            // Albularyo can target self; everyone else (including blind Monsters!) targets any other living player
                             if (state.selfRole === "albularyo") {
                               return true;
-                            }
-                            if (
-                              (state.selfRole === "manananggal" ||
-                                state.selfRole === "tiktik") &&
-                              isMonsterRole(p.revealedRole)
-                            ) {
-                              return false;
                             }
                             return p.id !== state.selfId;
                           })
@@ -1288,7 +1277,6 @@ export function GameBoard({
                               state.selfRole === "babaylan" &&
                               (state.selfBabaylanPurifiedSomeone ||
                                 state.selfBabaylanAttemptsLeft <= 0);
-                            const monsterVoters = monsterVoteCounts[p.id] ?? [];
 
                             return (
                               <button
@@ -1319,12 +1307,6 @@ export function GameBoard({
                                 {blockedRepeat && (
                                   <span className="mt-1 text-[10px] text-amber-300">
                                     Protected last night
-                                  </span>
-                                )}
-                                {selfIsMonster && monsterVoters.length > 0 && (
-                                  <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-rose-300">
-                                    <Flame className="h-3 w-3" />
-                                    Picked by: {monsterVoters.join(", ")}
                                   </span>
                                 )}
                               </button>
@@ -1530,7 +1512,6 @@ export function GameBoard({
                         disabled={!clickable}
                         onClick={() => {
                           if (!clickable) return;
-                          setChatTab("public");
                           setChatInput((prev) =>
                             prev ? `${prev} ${p.name} ` : `Hey ${p.name}, `
                           );
@@ -1598,117 +1579,88 @@ export function GameBoard({
               </div>
             </div>
 
-            {/* RIGHT: Live Chat (Barrio Chat + Monster Whisper — hidden in No Chat Mode) */}
+            {/* RIGHT: Live Barrio Chat (hidden in No Chat Mode) */}
             {state.settings.enableChat && (
               <div className="flex h-[480px] flex-col rounded-2xl border border-white/10 bg-twilight-900/85 backdrop-blur-md lg:col-span-4 lg:h-[calc(100vh-110px)] lg:sticky lg:top-[76px]">
-              {/* Tabs */}
-              <div className="flex border-b border-white/10 p-1.5">
-                <button
-                  type="button"
-                  onClick={() => setChatTab("public")}
-                  className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
-                    chatTab === "public"
-                      ? "bg-white/10 text-lantern-300"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Barrio Chat
-                </button>
-                {selfIsMonster && (
-                  <button
-                    type="button"
-                    onClick={() => setChatTab("monsters")}
-                    className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
-                      chatTab === "monsters"
-                        ? "bg-blood-600/35 text-rose-200"
-                        : "text-rose-300/60 hover:text-rose-200"
-                    }`}
-                  >
-                    Monster Whisper
-                  </button>
-                )}
-              </div>
+                {/* Header */}
+                <div className="border-b border-white/10 px-4 py-3">
+                  <h3 className="font-display text-sm font-bold tracking-wide text-lantern-300">
+                    Barrio Chat
+                  </h3>
+                </div>
 
-              {/* Messages */}
-              <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 text-xs">
-                {activeMessages.length === 0 && (
-                  <p className="py-8 text-center text-slate-500">
-                    {chatTab === "monsters"
-                      ? "Whisper with your fellow Kampon ng Dilim here..."
-                      : "No barrio chatter yet."}
-                  </p>
-                )}
-                {activeMessages.map((msg) => {
-                  const isSys = msg.senderId === "system";
-                  const isSelf = msg.senderId === state.selfId;
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`rounded-xl px-3 py-2 leading-relaxed ${
-                        isSys
-                          ? "border border-lantern-400/20 bg-lantern-400/10 text-lantern-200"
-                          : chatTab === "monsters"
-                            ? isSelf
-                              ? "ml-6 border border-rose-500/30 bg-rose-600/25 text-rose-100"
-                              : "mr-4 border border-rose-500/20 bg-rose-950/60 text-rose-100"
+                {/* Messages */}
+                <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 text-xs">
+                  {activeMessages.length === 0 && (
+                    <p className="py-8 text-center text-slate-500">
+                      No barrio chatter yet.
+                    </p>
+                  )}
+                  {activeMessages.map((msg) => {
+                    const isSys = msg.senderId === "system";
+                    const isSelf = msg.senderId === state.selfId;
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`rounded-xl px-3 py-2 leading-relaxed ${
+                          isSys
+                            ? "border border-lantern-400/20 bg-lantern-400/10 text-lantern-200"
                             : isSelf
                               ? "ml-6 bg-mystic-500/20 text-emerald-100"
                               : "mr-4 bg-twilight-950/80 text-slate-200"
-                      }`}
-                    >
-                      {!isSys && (
-                        <div className="mb-0.5 flex items-center gap-1.5">
-                          <span className="text-[11px] font-bold text-lantern-400">
-                            {msg.senderName}
-                          </span>
-                          {msg.senderIsBot && (
-                            <span className="rounded bg-white/10 px-1 py-0.2 text-[9px] uppercase text-slate-400">
-                              AI
+                        }`}
+                      >
+                        {!isSys && (
+                          <div className="mb-0.5 flex items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-lantern-400">
+                              {msg.senderName}
                             </span>
-                          )}
-                        </div>
-                      )}
-                      <p>{msg.text}</p>
-                    </div>
-                  );
-                })}
-                <div ref={chatEndRef} />
-              </div>
-
-              {/* Chat Input */}
-              <form
-                onSubmit={handleChatSubmit}
-                className="border-t border-white/10 p-3"
-              >
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={chatInput}
-                    disabled={!canSendInCurrentTab}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder={
-                      !canSendInCurrentTab
-                        ? state.phase === "night" && chatTab === "public"
-                          ? "Shhh... barrio sleeps at night!"
-                          : "Chat unavailable right now"
-                        : chatTab === "monsters"
-                          ? "Whisper to fellow monsters..."
-                          : "Accuse someone or share clues..."
-                    }
-                    maxLength={240}
-                    className="flex-1 rounded-xl border border-white/10 bg-twilight-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-lantern-400/50 disabled:opacity-50"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!canSendInCurrentTab || !chatInput.trim()}
-                    className="rounded-xl bg-lantern-400 px-3 py-2 text-twilight-950 transition hover:bg-lantern-300 disabled:opacity-40"
-                    aria-label="Send chat"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
+                            {msg.senderIsBot && (
+                              <span className="rounded bg-white/10 px-1 py-0.2 text-[9px] uppercase text-slate-400">
+                                AI
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p>{msg.text}</p>
+                      </div>
+                    );
+                  })}
+                  <div ref={chatEndRef} />
                 </div>
-              </form>
-            </div>
+
+                {/* Chat Input */}
+                <form
+                  onSubmit={handleChatSubmit}
+                  className="border-t border-white/10 p-3"
+                >
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={chatInput}
+                      disabled={!canSendInCurrentTab}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={
+                        !canSendInCurrentTab
+                          ? state.phase === "night"
+                            ? "Shhh... barrio sleeps at night!"
+                            : "Chat unavailable right now"
+                          : "Accuse someone or share clues..."
+                      }
+                      maxLength={240}
+                      className="flex-1 rounded-xl border border-white/10 bg-twilight-950 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-lantern-400/50 disabled:opacity-50"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!canSendInCurrentTab || !chatInput.trim()}
+                      className="rounded-xl bg-lantern-400 px-3 py-2 text-twilight-950 transition hover:bg-lantern-300 disabled:opacity-40"
+                      aria-label="Send chat"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  </div>
+                </form>
+              </div>
             )}
           </div>
         )}

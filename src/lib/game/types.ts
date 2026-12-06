@@ -198,6 +198,7 @@ export interface ClientGameState {
   voteSubmittedCount: number;
   voteExpectedCount: number;
   players: ClientPlayerView[];
+  aliveMonsterCount: number | null; // Visible ONLY to living Monsters (blind pack — count only, no names!)
   monsterTeammates: string[];
   monsterKillVotes: Record<string, string>; // monsterId -> targetId
   dayVotes: Record<string, string>; // voterId -> targetId | "SKIP"

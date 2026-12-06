@@ -4,7 +4,6 @@ import {
   createBotMemory,
   generateBotDayLine,
   generateBotReplyToMention,
-  generateMonsterWhisper,
   pickBotAfterlifeAction,
   pickBotAfterlifeForm,
   pickBotDayVote,
@@ -246,8 +245,6 @@ export class GameManager {
         revealedRole = p.role;
       } else if (!p.alive && room.settings.revealRoleOnDeath) {
         revealedRole = p.role;
-      } else if (selfIsMonster && isMonsterRole(p.role)) {
-        revealedRole = p.role;
       }
 
       const showAfterlife =
@@ -269,11 +266,11 @@ export class GameManager {
       };
     });
 
-    const monsterTeammates = selfIsMonster
-      ? room.players
-          .filter((p) => isMonsterRole(p.role) && p.id !== self.id)
-          .map((p) => p.id)
-      : [];
+    // Blind pack: monsters NEVER see who fellow monsters are — only how many are alive!
+    const aliveMonsterCount =
+      selfIsMonster || showAllRoles
+        ? room.players.filter((p) => p.alive && isMonsterRole(p.role)).length
+        : null;
 
     const selfNightAction = room.nightActions.get(self.id);
     const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
@@ -337,8 +334,9 @@ export class GameManager {
       voteSubmittedCount,
       voteExpectedCount: aliveAll.length,
       players,
-      monsterTeammates,
-      monsterKillVotes: selfIsMonster ? { ...room.monsterKillVotes } : {},
+      aliveMonsterCount,
+      monsterTeammates: [],
+      monsterKillVotes: {},
       dayVotes:
         room.phase === "day_vote" || room.phase === "game_over"
           ? { ...room.dayVotes }
@@ -347,7 +345,7 @@ export class GameManager {
       lastNightReport: room.lastNightReport,
       pendingTanodId: room.pendingTanodId,
       publicMessages: room.publicMessages,
-      monsterMessages: selfIsMonster || showAllRoles ? room.monsterMessages : [],
+      monsterMessages: [],
       privateNotes: room.privateNotes.get(self.id) ?? [],
       winner: room.winner,
     };
@@ -884,11 +882,6 @@ export class GameManager {
       room,
       "Twilight falls over Barangay Takipsilim. Inspect your secret creature card!"
     );
-    this.addSystemMessage(
-      room,
-      "Monster Whisper opened. Coordinate your midnight hunt without alerting the barrio!",
-      "monsters"
-    );
 
     this.broadcast(room);
     if (!room.settings.noTimerHostControl) {
@@ -1036,38 +1029,12 @@ export class GameManager {
             room.players,
             mem,
             room.dayNumber,
-            room.monsterKillVotes,
             canRepeatProtect
           );
           room.nightActions.set(bot.id, action);
 
           if (action.actionType === "kill" && action.targetId) {
             room.monsterKillVotes[bot.id] = action.targetId;
-            const target = room.players.find((p) => p.id === action.targetId);
-            if (target && Math.random() < 0.75) {
-              room.monsterMessages.push({
-                id: uid(),
-                senderId: bot.id,
-                senderName: bot.name,
-                senderIsBot: true,
-                channel: "monsters",
-                text: generateMonsterWhisper(bot, target.name, bot.role),
-                timestamp: Date.now(),
-              });
-            }
-          } else if (action.actionType === "block" && action.targetId) {
-            const target = room.players.find((p) => p.id === action.targetId);
-            if (target && Math.random() < 0.7) {
-              room.monsterMessages.push({
-                id: uid(),
-                senderId: bot.id,
-                senderName: bot.name,
-                senderIsBot: true,
-                channel: "monsters",
-                text: generateMonsterWhisper(bot, target.name, bot.role),
-                timestamp: Date.now(),
-              });
-            }
           }
 
           this.broadcast(room);
@@ -1605,6 +1572,9 @@ export class GameManager {
             if (target.isBot) {
               room.botMemories.set(target.id, createBotMemory());
             }
+            const newMonsterTotal = room.players.filter(
+              (p) => p.alive && isMonsterRole(p.role)
+            ).length;
             this.addPrivateNote(room, witch.id, {
               night: room.dayNumber,
               title: `Kulam Complete: ${target.name} Turned!`,
@@ -1614,15 +1584,20 @@ export class GameManager {
             this.addPrivateNote(room, target.id, {
               night: room.dayNumber,
               title: "CURSED INTO AN ENKANTO!",
-              message:
-                "The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! You are now part of Kampon ng Dilim—check Monster Whisper and hunt with the monsters!",
+              message: `The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! You are now part of Kampon ng Dilim (${newMonsterTotal} Enkanto alive—identities remain hidden!).`,
               tone: "danger",
             });
-            this.addSystemMessage(
-              room,
-              `Dark ritual! ${target.name} was turned into a Tiktik by the Mangkukulam and joined Kampon ng Dilim!`,
-              "monsters"
-            );
+            // Notify all OTHER living Monsters anonymously (no names!)
+            for (const m of room.players) {
+              if (m.alive && isMonsterRole(m.role) && m.id !== target.id) {
+                this.addPrivateNote(room, m.id, {
+                  night: room.dayNumber,
+                  title: "Dark Sense: A New Enkanto Awakened!",
+                  message: `You sense dark magic pulsing through the barrio—someone was just converted into an Enkanto! (${newMonsterTotal} Enkanto now hide in the barrio, identities unknown.)`,
+                  tone: "danger",
+                });
+              }
+            }
           }
         }
       }
@@ -1656,6 +1631,9 @@ export class GameManager {
             if (target.isBot) {
               room.botMemories.set(target.id, createBotMemory());
             }
+            const remainingMonsterTotal = room.players.filter(
+              (p) => p.alive && isMonsterRole(p.role)
+            ).length;
             this.addPrivateNote(room, babaylan.id, {
               night: room.dayNumber,
               title: `ENKANTO PURIFIED: ${target.name}!`,
@@ -1669,11 +1647,17 @@ export class GameManager {
                 "Sacred Tawas smoke washed away your Enkanto curse! You are now a human TAUMBAYAN (Barrio Villager)—help the Barrio win!",
               tone: "success",
             });
-            this.addSystemMessage(
-              room,
-              `Alarm! ${target.name} was purified by the Babaylan and turned back into a human Taumbayan!`,
-              "monsters"
-            );
+            // Notify all remaining living Monsters anonymously (no names!)
+            for (const m of room.players) {
+              if (m.alive && isMonsterRole(m.role)) {
+                this.addPrivateNote(room, m.id, {
+                  night: room.dayNumber,
+                  title: "Dark Sense: An Enkanto Was Purified!",
+                  message: `A cold tremor hits the pack—one of your fellow Enkanto was converted back into a human Taumbayan by the Babaylan! (${remainingMonsterTotal} Enkanto remain alive.)`,
+                  tone: "warning",
+                });
+              }
+            }
             if (babaylan.isBot) {
               const mem = room.botMemories.get(babaylan.id);
               if (mem) {
@@ -2054,17 +2038,7 @@ export class GameManager {
     if (!cleaned) return;
 
     if (channel === "monsters") {
-      if (!isMonsterRole(player.role) || !player.alive) return;
-      room.monsterMessages.push({
-        id: uid(),
-        senderId: player.id,
-        senderName: player.name,
-        senderIsBot: false,
-        channel: "monsters",
-        text: cleaned,
-        timestamp: Date.now(),
-      });
-      this.broadcast(room);
+      // Blind pack: monsters have no private team chat so identities stay hidden!
       return;
     }
 
