@@ -65,7 +65,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Mystical barrio spirit medium whose sacred Tawas purification can cleanse an Enkanto back into an ordinary human villager!",
     nightActionDesc:
-      "Target 1 living player to purify (up to 2 attempts, 1 cleanse max). If they are an Enkanto (Manananggal, Tiktik, or Sigbin), they are purified into a Taumbayan Villager!",
+      "Target 1 living player to purify (up to 2 attempts, 1 cleanse max). If they are an Enkanto (Manananggal, Tiktik, or Sigbin), they are purified into a human Lasinggero villager!",
     winCondition:
       "Eliminate or purify all Kampon ng Dilim monsters hiding in the barrio.",
     comedyFlavor:
@@ -126,21 +126,21 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       "Carries a whistle louder than a jeepney horn and zero fear of the supernatural.",
     hasNightAction: false,
   },
-  taumbayan: {
-    id: "taumbayan",
-    name: "Taumbayan",
-    title: "The Alert Villager",
+  lasinggero: {
+    id: "lasinggero",
+    name: "Lasinggero",
+    title: "The Barrio Drunk",
     faction: "barrio",
     factionLabel: "Taumbayan (Barrio)",
-    image: "/cards/taumbayan.jpg",
+    image: "/cards/lasinggero.jpg",
     shortDesc:
-      "Everyday barrio citizen with a kerosene lamp, a trusty walis-tambo broomstick, and razor-sharp instincts.",
+      "Fearless barrio drinker whose blood is 90% pure lambanog. If the monsters kill you at night, they get so hungover they CANNOT kill anyone on the next Night!",
     nightActionDesc:
-      "Lock your nipa hut door at night. During the Day, interrogate suspects, spot contradictions, and vote out the monsters!",
+      "No night action—stagger home safely! Passive power: if Kampon ng Dilim kills you at night, your lambanog-soaked blood gives the whole pack a brutal hangover, blocking all monster kills on the following Night.",
     winCondition:
       "Eliminate all Kampon ng Dilim monsters hiding in the barrio.",
     comedyFlavor:
-      "No magic powers, just pure Filipino survival instinct and a very sturdy broom.",
+      "Tuba and lambanog aren't a vice—they're a biological weapon against the supernatural.",
     hasNightAction: false,
   },
   tikbalang: {
@@ -188,7 +188,7 @@ export const ROLE_ORDER: RoleId[] = [
   "albularyo",
   "marites",
   "tanod",
-  "taumbayan",
+  "lasinggero",
   "tikbalang",
   "mangkukulam",
 ];
@@ -197,7 +197,7 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
   const count = Math.max(5, Math.min(12, playerCount));
   switch (count) {
     case 5:
-      return ["manananggal", "babaylan", "albularyo", "marites", "taumbayan"];
+      return ["manananggal", "babaylan", "albularyo", "marites", "lasinggero"];
     case 6:
       return ["manananggal", "tiktik", "babaylan", "albularyo", "marites", "tanod"];
     case 7:
@@ -219,7 +219,7 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "marites",
         "tanod",
         "tikbalang",
-        "taumbayan",
+        "lasinggero",
       ];
     case 9:
       return [
@@ -244,7 +244,7 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "tanod",
         "tikbalang",
         "mangkukulam",
-        "taumbayan",
+        "lasinggero",
       ];
     case 11:
       return [
@@ -257,8 +257,8 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "tanod",
         "tikbalang",
         "mangkukulam",
-        "taumbayan",
-        "taumbayan",
+        "lasinggero",
+        "lasinggero",
       ];
     default:
       return [
@@ -272,8 +272,8 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "tanod",
         "tikbalang",
         "mangkukulam",
-        "taumbayan",
-        "taumbayan",
+        "lasinggero",
+        "lasinggero",
       ];
   }
 }
@@ -297,7 +297,7 @@ export function pickExtraCenterRoles(baseDeck: RoleId[]): RoleId[] {
     "babaylan",
     "albularyo",
     "marites",
-    "taumbayan",
+    "lasinggero",
   ];
   const extras: RoleId[] = [];
   for (const r of priorityExtras) {
@@ -307,7 +307,7 @@ export function pickExtraCenterRoles(baseDeck: RoleId[]): RoleId[] {
     }
   }
   while (extras.length < 3) {
-    extras.push("taumbayan");
+    extras.push("lasinggero");
   }
   return extras;
 }

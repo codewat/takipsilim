@@ -51,7 +51,7 @@ interface LobbyViewProps {
 }
 
 function getMaxCopies(roleId: RoleId): number {
-  if (roleId === "taumbayan") return 10;
+  if (roleId === "lasinggero") return 10;
   if (roleId === "manananggal") return 3;
   return 1;
 }
@@ -97,7 +97,7 @@ export function LobbyView({
       albularyo: 0,
       marites: 0,
       tanod: 0,
-      taumbayan: 0,
+      lasinggero: 0,
       tikbalang: 0,
       mangkukulam: 0,
     };
@@ -161,7 +161,7 @@ export function LobbyView({
     const needed = state.players.length - current.length;
     if (needed <= 0) return;
     for (let i = 0; i < needed; i++) {
-      current.push("taumbayan");
+      current.push("lasinggero");
     }
     onUpdateSettings({ customDeck: current });
   };
@@ -735,7 +735,7 @@ export function LobbyView({
                         onClick={handleFillRemainingVillagers}
                         className="rounded-lg border border-lantern-400/40 bg-lantern-400/20 px-2.5 py-1 text-[11px] font-bold text-lantern-200 hover:bg-lantern-400/30"
                       >
-                        + Fill {state.players.length - activeDeck.length} Taumbayan
+                        + Fill {state.players.length - activeDeck.length} Lasinggero
                       </button>
                     )}
                     <button

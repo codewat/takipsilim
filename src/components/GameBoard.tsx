@@ -143,16 +143,22 @@ export function GameBoard({
     }
   }, [state.phase, state.dayNumber, state.selfNightCenterIndices]);
 
-  // Auto-default Sigbin to Hunt (kill) if it's the last Enkanto standing
+  // Auto-default Sigbin mode: forced to Sabotage (block) when hungover, or Hunt (kill) if last Enkanto standing
   useEffect(() => {
-    if (
-      state.selfRole === "sigbin" &&
-      state.aliveMonsterCount === 1 &&
-      !state.selfNightSubmitted
-    ) {
-      setSigbinMode("kill");
+    if (state.selfRole === "sigbin") {
+      if (state.monstersHungover) {
+        setSigbinMode("block");
+      } else if (state.aliveMonsterCount === 1 && !state.selfNightSubmitted) {
+        setSigbinMode("kill");
+      }
     }
-  }, [state.selfRole, state.aliveMonsterCount, state.selfNightSubmitted, state.dayNumber]);
+  }, [
+    state.selfRole,
+    state.monstersHungover,
+    state.aliveMonsterCount,
+    state.selfNightSubmitted,
+    state.dayNumber,
+  ]);
 
   // Auto-select available afterlife skill if one was used
   useEffect(() => {
@@ -1151,6 +1157,33 @@ export function GameBoard({
                     )}
                   </div>
 
+                  {/* Lambanog Hangover Warning for Kampon ng Dilim */}
+                  {selfIsMonster && state.monstersHungover && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-950/50 p-3.5 text-xs text-amber-100">
+                      <p>
+                        <strong>Lambanog Hangover!</strong> Kampon ng Dilim drank a
+                        Lasinggero&apos;s 100-proof blood last night—monsters{" "}
+                        <strong>CANNOT kill anyone tonight</strong>!
+                        {state.selfRole === "sigbin"
+                          ? " You can still Sabotage (Block) a villager's power."
+                          : ""}
+                      </p>
+                      {state.selfRole !== "sigbin" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNightAction({ actionType: "skip", targetId: null })
+                          }
+                          className="rounded-xl bg-amber-400/30 px-3.5 py-2 text-xs font-bold text-amber-100 hover:bg-amber-400/45"
+                        >
+                          {state.selfNightSubmitted
+                            ? "Sleeping It Off ✓"
+                            : "Sleep It Off (Skip)"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {/* Sigbin Mode Switcher (Sabotage Block OR Hunt Kill) */}
                   {state.selfRole === "sigbin" && (
                     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -1167,15 +1200,20 @@ export function GameBoard({
                       </button>
                       <button
                         type="button"
+                        disabled={state.monstersHungover}
                         onClick={() => setSigbinMode("kill")}
-                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                          sigbinMode === "kill"
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                          sigbinMode === "kill" && !state.monstersHungover
                             ? "border-rose-400 bg-rose-500/25 text-rose-100"
                             : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                         }`}
                       >
                         Hunt Victim (Kill)
-                        {state.aliveMonsterCount === 1 ? " • Recommended!" : ""}
+                        {state.monstersHungover
+                          ? " • Hungover!"
+                          : state.aliveMonsterCount === 1
+                            ? " • Recommended!"
+                            : ""}
                       </button>
                     </div>
                   )}
@@ -1408,6 +1446,12 @@ export function GameBoard({
                               state.selfRole === "babaylan" &&
                               (state.selfBabaylanPurifiedSomeone ||
                                 state.selfBabaylanAttemptsLeft <= 0);
+                            const hangoverBlocked =
+                              state.monstersHungover &&
+                              (state.selfRole === "manananggal" ||
+                                state.selfRole === "tiktik" ||
+                                (state.selfRole === "sigbin" &&
+                                  sigbinMode === "kill"));
 
                             return (
                               <button
@@ -1417,7 +1461,8 @@ export function GameBoard({
                                   bloodMoonBlocked ||
                                   blockedRepeat ||
                                   witchOut ||
-                                  babaylanOut
+                                  babaylanOut ||
+                                  hangoverBlocked
                                 }
                                 onClick={() => handleSelectNightTarget(p.id)}
                                 className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -1448,8 +1493,9 @@ export function GameBoard({
                   ) : (
                     <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-white/10 bg-twilight-950/70 p-4 sm:flex-row sm:items-center">
                       <p className="text-xs text-slate-300">
-                        You hear strange flapping sounds outside your window... Clutch
-                        your broomstick and wait for sunrise!
+                        {state.selfRole === "lasinggero"
+                          ? "Take another sip of lambanog and lock your hut! If Kampon ng Dilim kills you tonight, your 100-proof blood will knock them out so they can't kill anyone tomorrow night!"
+                          : "You hear strange flapping sounds outside your window... Clutch your broomstick and wait for sunrise!"}
                       </p>
                       <button
                         type="button"

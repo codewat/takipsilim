@@ -66,6 +66,7 @@ interface InternalRoom {
   settings: RoomSettings;
   players: Player[];
   centerCards: RoleId[];
+  monstersHungoverNight: number | null; // Night number when Monsters cannot kill (after killing Lasinggero)
   botMemories: Map<string, BotMemory>;
   nightActions: Map<string, NightActionPayload>;
   monsterKillVotes: Record<string, string>;
@@ -347,6 +348,10 @@ export class GameManager {
       voteExpectedCount: aliveAll.length,
       players,
       aliveMonsterCount,
+      monstersHungover:
+        room.phase === "night" &&
+        room.monstersHungoverNight === room.dayNumber &&
+        (selfIsMonster || showAllRoles),
       monsterTeammates: [],
       monsterKillVotes: {},
       dayVotes:
@@ -410,6 +415,7 @@ export class GameManager {
       },
       players: [host],
       centerCards: [],
+      monstersHungoverNight: null,
       botMemories: new Map(),
       nightActions: new Map(),
       monsterKillVotes: {},
@@ -868,9 +874,10 @@ export class GameManager {
     const dealtToUnassigned = shuffledPool.slice(0, unassignedCount);
     const centerThree = shuffledPool.slice(unassignedCount, unassignedCount + 3);
     while (centerThree.length < 3) {
-      centerThree.push("taumbayan");
+      centerThree.push("lasinggero");
     }
     room.centerCards = centerThree;
+    room.monstersHungoverNight = null;
 
     room.dayNumber = 0;
     room.winner = null;
@@ -888,7 +895,7 @@ export class GameManager {
 
     let remCursor = 0;
     room.players.forEach((p) => {
-      p.role = assignedRoles.get(p.id) ?? dealtToUnassigned[remCursor++] ?? "taumbayan";
+      p.role = assignedRoles.get(p.id) ?? dealtToUnassigned[remCursor++] ?? "lasinggero";
       p.alive = true;
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
@@ -1055,6 +1062,7 @@ export class GameManager {
 
     // Schedule AI bot night actions (living bots + afterlife spirit bots!)
     const canRepeatProtect = room.currentEvent === "full_moon";
+    const isHangoverNight = room.monstersHungoverNight === room.dayNumber;
     const aliveBots = room.players.filter((p) => p.isBot && p.alive);
     aliveBots.forEach((bot, idx) => {
       const delay = 1400 + idx * 450 + Math.floor(Math.random() * 800);
@@ -1068,11 +1076,12 @@ export class GameManager {
             room.players,
             mem,
             room.dayNumber,
-            canRepeatProtect
+            canRepeatProtect,
+            isHangoverNight
           );
           room.nightActions.set(bot.id, action);
 
-          if (action.actionType === "kill" && action.targetId) {
+          if (action.actionType === "kill" && action.targetId && !isHangoverNight) {
             room.monsterKillVotes[bot.id] = action.targetId;
           }
 
@@ -1216,6 +1225,19 @@ export class GameManager {
       this.broadcast(room);
       this.checkNightEarlyResolve(room);
       return { ok: true };
+    }
+
+    // Lambanog Hangover blocks all Kampon ng Dilim kill attempts on the following night!
+    if (
+      room.monstersHungoverNight === room.dayNumber &&
+      isMonsterRole(player.role) &&
+      payload.actionType === "kill"
+    ) {
+      return {
+        ok: false,
+        error:
+          "Lambanog Hangover! Kampon ng Dilim drank the Lasinggero's blood and cannot kill anyone tonight!",
+      };
     }
 
     // Blood Moon weakens Albularyo garlic shield!
@@ -1510,16 +1532,19 @@ export class GameManager {
       }
     }
 
-    // 3. Monster Kill tally
+    // 3. Monster Kill tally (disabled if Monsters are suffering a Lasinggero Lambanog Hangover!)
+    const isHangoverNight = room.monstersHungoverNight === room.dayNumber;
     const aliveMonsters = room.players.filter((p) => p.alive && isMonsterRole(p.role));
     const killTally = new Map<string, number>();
-    for (const m of aliveMonsters) {
-      if (blockedPlayerIds.has(m.id)) continue;
-      const votedTarget = room.monsterKillVotes[m.id];
-      if (votedTarget) {
-        const targetPlayer = room.players.find((p) => p.id === votedTarget && p.alive);
-        if (targetPlayer && !isMonsterRole(targetPlayer.role)) {
-          killTally.set(votedTarget, (killTally.get(votedTarget) ?? 0) + 1);
+    if (!isHangoverNight) {
+      for (const m of aliveMonsters) {
+        if (blockedPlayerIds.has(m.id)) continue;
+        const votedTarget = room.monsterKillVotes[m.id];
+        if (votedTarget) {
+          const targetPlayer = room.players.find((p) => p.id === votedTarget && p.alive);
+          if (targetPlayer && !isMonsterRole(targetPlayer.role)) {
+            killTally.set(votedTarget, (killTally.get(votedTarget) ?? 0) + 1);
+          }
         }
       }
     }
@@ -1599,6 +1624,28 @@ export class GameManager {
             role: room.settings.revealRoleOnDeath ? victim.role : null,
             cause: "Attacked by Kampon ng Dilim",
           });
+
+          // Lasinggero passive: killing them gives Kampon ng Dilim a Lambanog Hangover on the next Night!
+          if (victim.role === "lasinggero") {
+            const hangoverNight = room.dayNumber + 1;
+            room.monstersHungoverNight = hangoverNight;
+            this.addPrivateNote(room, victim.id, {
+              night: room.dayNumber,
+              title: "Lambanog Revenge Triggered!",
+              message: `Cheers from beyond! Your 100-proof lambanog blood just gave Kampon ng Dilim a massive hangover—the monsters CANNOT kill anyone on Night ${hangoverNight}!`,
+              tone: "success",
+            });
+            for (const m of room.players) {
+              if (m.alive && isMonsterRole(m.role)) {
+                this.addPrivateNote(room, m.id, {
+                  night: room.dayNumber,
+                  title: "LAMBANOG HANGOVER WARNING!",
+                  message: `Uh oh... your victim was a Lasinggero! Their 100-proof lambanog blood left Kampon ng Dilim violently dizzy—you CANNOT kill anyone on Night ${hangoverNight}!`,
+                  tone: "warning",
+                });
+              }
+            }
+          }
         }
       }
     }
@@ -1656,7 +1703,7 @@ export class GameManager {
       }
     }
 
-    // 5. Babaylan: Purify an Enkanto back into a Taumbayan Villager!
+    // 5. Babaylan: Purify an Enkanto back into a human Lasinggero villager!
     const babaylan = room.players.find((p) => p.alive && p.role === "babaylan");
     if (babaylan && !blockedPlayerIds.has(babaylan.id)) {
       const act = room.nightActions.get(babaylan.id);
@@ -1678,7 +1725,7 @@ export class GameManager {
             });
           } else if (isMonsterRole(target.role)) {
             const oldRoleName = target.role ? ROLES[target.role].name : "Enkanto";
-            target.role = "taumbayan";
+            target.role = "lasinggero";
             babaylan.babaylanAttemptsLeft = 0;
             babaylan.babaylanPurifiedSomeone = true;
             if (target.isBot) {
@@ -1690,14 +1737,14 @@ export class GameManager {
             this.addPrivateNote(room, babaylan.id, {
               night: room.dayNumber,
               title: `ENKANTO PURIFIED: ${target.name}!`,
-              message: `Sacred smoke engulfed ${target.name}! You cleansed a ${oldRoleName} back into a human Taumbayan Villager!`,
+              message: `Sacred smoke engulfed ${target.name}! You cleansed a ${oldRoleName} back into a human Lasinggero villager!`,
               tone: "success",
             });
             this.addPrivateNote(room, target.id, {
               night: room.dayNumber,
               title: "PURIFIED BY THE BABAYLAN!",
               message:
-                "Sacred Tawas smoke washed away your Enkanto curse! You are now a human TAUMBAYAN (Barrio Villager)—help the Barrio win!",
+                "Sacred Tawas smoke washed away your Enkanto curse! You are now a human LASINGGERO (Barrio Villager)—help the Barrio win!",
               tone: "success",
             });
             // Notify all remaining living Monsters anonymously (no names!)
@@ -1706,7 +1753,7 @@ export class GameManager {
                 this.addPrivateNote(room, m.id, {
                   night: room.dayNumber,
                   title: "Dark Sense: An Enkanto Was Purified!",
-                  message: `A cold tremor hits the pack—one of your fellow Enkanto was converted back into a human Taumbayan by the Babaylan! (${remainingMonsterTotal} Enkanto remain alive.)`,
+                  message: `A cold tremor hits the pack—one of your fellow Enkanto was converted back into a human Lasinggero by the Babaylan! (${remainingMonsterTotal} Enkanto remain alive.)`,
                   tone: "warning",
                 });
               }
@@ -1844,13 +1891,17 @@ export class GameManager {
     let subtext =
       savedCount > 0
         ? "A protective ward deflected an attack in the dark!"
-        : "The roosters crow across a calm Barangay Takipsilim.";
+        : isHangoverNight && room.settings.revealRoleOnDeath
+          ? "Not a single monster attack landed—Kampon ng Dilim were sleeping off a brutal lambanog hangover!"
+          : "The roosters crow across a calm Barangay Takipsilim.";
 
     if (deaths.length === 1) {
       const d = deaths[0];
       headline = getMonsterDeathHeadline(d.playerName);
       subtext = d.role
-        ? `${d.playerName} was revealed to be the ${ROLES[d.role].name}.`
+        ? d.role === "lasinggero"
+          ? `${d.playerName} was the Lasinggero! Their 100-proof lambanog blood just gave Kampon ng Dilim a brutal hangover—NO monster kills on Night ${room.dayNumber + 1}!`
+          : `${d.playerName} was revealed to be the ${ROLES[d.role].name}.`
         : "Their secret identity faded with the morning mist.";
     } else if (deaths.length > 1) {
       headline = `Chaos at Dawn! ${deaths

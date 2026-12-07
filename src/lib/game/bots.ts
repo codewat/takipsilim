@@ -67,7 +67,8 @@ export function pickBotNightAction(
   players: Player[],
   mem: BotMemory,
   dayNumber: number,
-  canRepeatProtect: boolean
+  canRepeatProtect: boolean,
+  monstersHungover = false
 ): NightActionPayload {
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
 
@@ -78,6 +79,9 @@ export function pickBotNightAction(
   switch (bot.role) {
     case "manananggal":
     case "tiktik": {
+      if (monstersHungover) {
+        return { actionType: "skip", targetId: null };
+      }
       // Blind pack: monsters don't know who fellow monsters are!
       const target = pickRandom(aliveOthers);
       return { actionType: "kill", targetId: target.id };
@@ -85,6 +89,10 @@ export function pickBotNightAction(
 
     case "sigbin": {
       const target = pickRandom(aliveOthers);
+      if (monstersHungover) {
+        // Hungover Sigbin cannot Hunt (kill), only Sabotage (block)!
+        return { actionType: "block", targetId: target.id };
+      }
       const aliveMonstersCount = players.filter(
         (p) => p.alive && isMonsterRole(p.role)
       ).length;
@@ -283,7 +291,7 @@ export function generateBotDayLine(
       const purified = players.find((p) => p.id === mem.babaylanPurifiedTarget);
       if (purified && purified.alive) {
         return {
-          text: `MIRACLE IN THE BARRIO! I performed Sacred Purification on ${purified.name} last night and cleansed their Enkanto curse! ${purified.name} is now a human Taumbayan—don't vote them out!`,
+          text: `MIRACLE IN THE BARRIO! I performed Sacred Purification on ${purified.name} last night and cleansed their Enkanto curse! ${purified.name} is now a human Lasinggero—don't vote them out!`,
           clearedId: purified.id,
         };
       }
@@ -305,6 +313,15 @@ export function generateBotDayLine(
         text: `Ha! Nobody died last night because my premium Ilocos garlic and sacred lana oil actually blocked an attack! You're welcome, barrio!`,
       };
     }
+  }
+
+  // 3b. Lasinggero playful warning to monsters
+  if (bot.role === "lasinggero" && Math.random() < 0.25) {
+    const drunkLines = [
+      `Hey monsters, fair warning—if you bite me tonight, my 100-proof lambanog blood is gonna knock your whole pack out tomorrow!`,
+      `I may smell like tuba, but I can still tell someone here is lying through their fangs!`,
+    ];
+    return { text: pickRandom(drunkLines) };
   }
 
   // 4. Tikbalang trying to get voted out hilariously!

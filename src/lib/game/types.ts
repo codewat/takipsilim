@@ -6,7 +6,7 @@ export type RoleId =
   | "albularyo"
   | "marites"
   | "tanod"
-  | "taumbayan"
+  | "lasinggero"
   | "tikbalang"
   | "mangkukulam";
 
@@ -203,6 +203,7 @@ export interface ClientGameState {
   voteExpectedCount: number;
   players: ClientPlayerView[];
   aliveMonsterCount: number | null; // Visible ONLY to living Monsters (blind pack — count only, no names!)
+  monstersHungover: boolean; // True on the night after Monsters killed a Lasinggero (blocks monster kills!)
   monsterTeammates: string[];
   monsterKillVotes: Record<string, string>; // monsterId -> targetId
   dayVotes: Record<string, string>; // voterId -> targetId | "SKIP"
