@@ -94,20 +94,20 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   marites: {
     id: "marites",
     name: "Marites",
-    title: "The Side-Neighbor Seer",
+    title: "The Barrio Seer",
     faction: "barrio",
     factionLabel: "Taumbayan (Barrio)",
     image: "/cards/marites.jpg",
     shortDesc:
-      "Armed with vintage binoculars behind a capiz window, you can secretly peek at the exact card of your Left or Right neighbor!",
+      "Armed with vintage binoculars behind a capiz window, you can secretly inspect 1 player's exact card—OR peek at 2 of the 3 mystery Center Cards!",
     nightActionDesc:
-      "Choose 1 side per night—Left Neighbor OR Right Neighbor—to reveal their exact creature card. Each side can only be checked once (2 nights max)!",
+      "Each night, choose EITHER to peek at 1 living player's exact creature card, OR reveal 2 of the 3 face-down Center Cards to see which roles aren't in play!",
     winCondition:
       "Eliminate all Kampon ng Dilim monsters hiding in the barrio.",
     comedyFlavor:
-      "Can't see across the whole barangay, but nobody sitting next to Marites keeps a secret for long.",
+      "Faster than fiber Wi-Fi, sharper than CCTV. Even face-down cards in the center can't hide from Marites.",
     hasNightAction: true,
-    nightActionLabel: "Peek Neighbor's Card",
+    nightActionLabel: "Peek Player or 2 Center Cards",
   },
   tanod: {
     id: "tanod",
@@ -280,6 +280,36 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
 
 export function isMonsterRole(role: RoleId | null): boolean {
   return role === "manananggal" || role === "tiktik" || role === "sigbin";
+}
+
+/**
+ * Picks 3 extra folklore cards to add to the pool so 3 cards can sit face-down
+ * in the Center of the barrio while players get balanced roles.
+ */
+export function pickExtraCenterRoles(baseDeck: RoleId[]): RoleId[] {
+  const existing = new Set<RoleId>(baseDeck);
+  const priorityExtras: RoleId[] = [
+    "tikbalang",
+    "mangkukulam",
+    "tanod",
+    "sigbin",
+    "tiktik",
+    "babaylan",
+    "albularyo",
+    "marites",
+    "taumbayan",
+  ];
+  const extras: RoleId[] = [];
+  for (const r of priorityExtras) {
+    if (extras.length >= 3) break;
+    if (!existing.has(r)) {
+      extras.push(r);
+    }
+  }
+  while (extras.length < 3) {
+    extras.push("taumbayan");
+  }
+  return extras;
 }
 
 export const AFTERLIFE_FORMS = {

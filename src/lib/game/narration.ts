@@ -12,7 +12,7 @@ export const EVENT_INFO: Record<
   brownout: {
     name: "Barrio Brownout",
     badge: "Special Event",
-    desc: "Someone forgot to pay the electric bill! Marites can only sense if her side neighbor is Monster or Barrio—not their exact card.",
+    desc: "Someone forgot to pay the electric bill! When Marites peeks at a player, she can only sense Monster vs Barrio—not their exact card.",
   },
   blood_moon: {
     name: "Pulang Buwan (Blood Moon)",

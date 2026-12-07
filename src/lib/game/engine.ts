@@ -19,7 +19,12 @@ import {
   getTieVoteLine,
   pickRandom,
 } from "./narration";
-import { buildRoleDeck, isMonsterRole, ROLES } from "./roles";
+import {
+  buildRoleDeck,
+  isMonsterRole,
+  pickExtraCenterRoles,
+  ROLES,
+} from "./roles";
 import type {
   AfterlifeForm,
   ChatMessage,
@@ -60,6 +65,7 @@ interface InternalRoom {
   phaseEndsAt: number | null;
   settings: RoomSettings;
   players: Player[];
+  centerCards: RoleId[];
   botMemories: Map<string, BotMemory>;
   nightActions: Map<string, NightActionPayload>;
   monsterKillVotes: Record<string, string>;
@@ -324,7 +330,13 @@ export class GameManager {
       selfLastProtectedId: self.lastProtectedId ?? null,
       selfNightSubmitted: room.nightActions.has(self.id),
       selfNightTargetId: selfNightAction?.targetId ?? null,
+      selfNightCenterIndices: selfNightAction?.centerIndices ?? null,
       selfNightActionType: selfNightAction?.actionType ?? null,
+      revealedCenterCards: room.centerCards.map((roleId, idx) =>
+        showAllRoles || self.maritesPeekedCenterIndices?.includes(idx)
+          ? roleId
+          : null
+      ),
       selfVoteTargetId: room.dayVotes[self.id] ?? null,
       selfReadyToSkip: room.readyToSkipIds.has(self.id),
       readyToSkipCount: room.readyToSkipIds.size,
@@ -397,6 +409,7 @@ export class GameManager {
         modPeekAllRoles: modMode ? Boolean(options?.modPeekAllRoles) : false,
       },
       players: [host],
+      centerCards: [],
       botMemories: new Map(),
       nightActions: new Map(),
       monsterKillVotes: {},
@@ -754,6 +767,7 @@ export class GameManager {
     room.dayNumber = 0;
     room.phaseEndsAt = null;
     room.winner = null;
+    room.centerCards = [];
     room.lastNightReport = null;
     room.pendingTanodId = null;
     room.afterTanodPhase = null;
@@ -772,6 +786,7 @@ export class GameManager {
       p.kulamUsed = false;
       p.maritesLeftUsed = false;
       p.maritesRightUsed = false;
+      p.maritesPeekedCenterIndices = [];
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
@@ -789,11 +804,15 @@ export class GameManager {
   private startGameInternal(room: InternalRoom): void {
     this.clearAllTimers(room);
 
-    const sourceDeck =
+    const baseDeck =
       room.settings.customDeck &&
       room.settings.customDeck.length === room.players.length
         ? [...room.settings.customDeck]
         : buildRoleDeck(room.players.length);
+
+    // Add 3 extra folklore cards to create the N + 3 pool (3 cards will sit face-down in the Center!)
+    const extraCenterRoles = pickExtraCenterRoles(baseDeck);
+    const fullPool: RoleId[] = [...baseDeck, ...extraCenterRoles];
 
     // Mod / Test Mode: apply secret per-player assignments (and/or hostForcedRole)!
     const assignedRoles = new Map<string, RoleId>();
@@ -811,25 +830,47 @@ export class GameManager {
       }
     }
 
-    // Build remaining deck after reserving assigned roles
-    const remainingDeck = [...sourceDeck];
+    // Reserve assigned roles from the full N + 3 pool
+    const remainingPool = [...fullPool];
     for (const forced of assignedRoles.values()) {
-      const exactIdx = remainingDeck.indexOf(forced);
+      const exactIdx = remainingPool.indexOf(forced);
       if (exactIdx >= 0) {
-        remainingDeck.splice(exactIdx, 1);
+        remainingPool.splice(exactIdx, 1);
       } else {
         const wantMonster = isMonsterRole(forced);
-        const factionIdx = remainingDeck.findIndex(
+        const factionIdx = remainingPool.findIndex(
           (r) => isMonsterRole(r) === wantMonster
         );
         if (factionIdx >= 0) {
-          remainingDeck.splice(factionIdx, 1);
-        } else if (remainingDeck.length > 0) {
-          remainingDeck.pop();
+          remainingPool.splice(factionIdx, 1);
+        } else if (remainingPool.length > 0) {
+          remainingPool.pop();
         }
       }
     }
-    const shuffledRemaining = shuffle(remainingDeck);
+
+    const unassignedCount = room.players.length - assignedRoles.size;
+    // Shuffle until dealt player cards have >= 1 monster AND monsters < nonMonsters
+    let shuffledPool = shuffle(remainingPool);
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const candidatePlayerRoles: RoleId[] = [
+        ...assignedRoles.values(),
+        ...shuffledPool.slice(0, unassignedCount),
+      ];
+      const mCount = candidatePlayerRoles.filter((r) => isMonsterRole(r)).length;
+      const nonMCount = candidatePlayerRoles.length - mCount;
+      if (mCount >= 1 && mCount < nonMCount) {
+        break;
+      }
+      shuffledPool = shuffle(remainingPool);
+    }
+
+    const dealtToUnassigned = shuffledPool.slice(0, unassignedCount);
+    const centerThree = shuffledPool.slice(unassignedCount, unassignedCount + 3);
+    while (centerThree.length < 3) {
+      centerThree.push("taumbayan");
+    }
+    room.centerCards = centerThree;
 
     room.dayNumber = 0;
     room.winner = null;
@@ -847,7 +888,7 @@ export class GameManager {
 
     let remCursor = 0;
     room.players.forEach((p) => {
-      p.role = assignedRoles.get(p.id) ?? shuffledRemaining[remCursor++] ?? "taumbayan";
+      p.role = assignedRoles.get(p.id) ?? dealtToUnassigned[remCursor++] ?? "taumbayan";
       p.alive = true;
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
@@ -855,6 +896,7 @@ export class GameManager {
       p.kulamUsed = false;
       p.maritesLeftUsed = false;
       p.maritesRightUsed = false;
+      p.maritesPeekedCenterIndices = [];
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
@@ -1210,11 +1252,23 @@ export class GameManager {
     }
 
     if (player.role === "marites") {
-      if (payload.actionType === "peek_left" && player.maritesLeftUsed) {
-        return { ok: false, error: "You already checked your Left neighbor!" };
-      }
-      if (payload.actionType === "peek_right" && player.maritesRightUsed) {
-        return { ok: false, error: "You already checked your Right neighbor!" };
+      if (payload.actionType === "peek_center") {
+        const indices = payload.centerIndices;
+        if (
+          !indices ||
+          indices.length !== 2 ||
+          indices[0] === indices[1] ||
+          indices.some((i) => i < 0 || i > 2)
+        ) {
+          return {
+            ok: false,
+            error: "Pick exactly 2 different Center Cards (from the 3 in the center)!",
+          };
+        }
+      } else if (payload.actionType === "peek_player") {
+        if (!payload.targetId || payload.targetId === player.id) {
+          return { ok: false, error: "Pick another living player to peek at!" };
+        }
       }
     }
 
@@ -1688,50 +1742,69 @@ export class GameManager {
       }
     }
 
-    // 6. Marites: Side-Neighbor Seer (1 side per night, Left OR Right, 2 nights max!)
+    // 6. Marites (Seer): Peek 1 living player's card OR peek 2 of the 3 Center Cards!
     const marites = room.players.find((p) => p.alive && p.role === "marites");
     if (marites && !blockedPlayerIds.has(marites.id)) {
       const act = room.nightActions.get(marites.id);
-      if (act?.actionType === "peek_left" || act?.actionType === "peek_right") {
-        const isLeft = act.actionType === "peek_left";
-        const alreadyUsed = isLeft ? marites.maritesLeftUsed : marites.maritesRightUsed;
-        const { leftId, rightId } = this.getNeighborIds(room, marites.id);
-        const neighborId = isLeft ? leftId : rightId;
-        const neighbor = neighborId
-          ? room.players.find((p) => p.id === neighborId)
-          : null;
+      if (act?.actionType === "peek_center" && act.centerIndices) {
+        const [i1, i2] = act.centerIndices;
+        const r1 = room.centerCards[i1];
+        const r2 = room.centerCards[i2];
+        if (r1 && r2) {
+          const prev = new Set(marites.maritesPeekedCenterIndices ?? []);
+          prev.add(i1);
+          prev.add(i2);
+          marites.maritesPeekedCenterIndices = [...prev];
 
-        if (!alreadyUsed && neighbor && neighbor.role) {
-          if (isLeft) marites.maritesLeftUsed = true;
-          else marites.maritesRightUsed = true;
+          const d1 = ROLES[r1];
+          const d2 = ROLES[r2];
+          this.addPrivateNote(room, marites.id, {
+            night: room.dayNumber,
+            title: `Center Cards #${i1 + 1} & #${i2 + 1} Peeked!`,
+            message: `You flipped two cards in the center of the barrio: Center #${i1 + 1} is ${d1.name.toUpperCase()} (${d1.factionLabel}), and Center #${i2 + 1} is ${d2.name.toUpperCase()} (${d2.factionLabel})!`,
+            tone: "info",
+          });
 
-          const sideLabel = isLeft ? "Left" : "Right";
-          if (foggedPlayerIds.has(neighbor.id)) {
+          if (marites.isBot) {
+            const mem = room.botMemories.get(marites.id);
+            if (mem) {
+              mem.maritesCenterPeeks.push({
+                night: room.dayNumber,
+                roles: [r1, r2],
+              });
+            }
+          }
+        }
+      } else if (act?.actionType === "peek_player" && act.targetId) {
+        const target = room.players.find((p) => p.id === act.targetId);
+        if (target && target.role) {
+          recordVisit(marites.id, target.id);
+          if (foggedPlayerIds.has(target.id)) {
             this.addPrivateNote(room, marites.id, {
               night: room.dayNumber,
-              title: `${sideLabel} Peek Blocked by Fog`,
-              message: `Supernatural Balete fog from a White Lady covered ${neighbor.name}'s window! You couldn't read their card.`,
+              title: `Seer Peek Blocked by Fog: ${target.name}`,
+              message: `Supernatural Balete fog from a White Lady covered ${target.name}'s window! You couldn't read their card.`,
               tone: "warning",
             });
           } else if (room.currentEvent === "brownout") {
             const isEvil =
-              isMonsterRole(neighbor.role) || neighbor.role === "mangkukulam";
+              isMonsterRole(target.role) || target.role === "mangkukulam";
             this.addPrivateNote(room, marites.id, {
               night: room.dayNumber,
-              title: `${sideLabel} Neighbor Peek (Brownout): ${neighbor.name}`,
+              title: `Seer Peek (Brownout): ${target.name}`,
               message: isEvil
-                ? `Too dark to read the exact card during the Brownout, but ${neighbor.name} definitely has a MONSTER / DARK aura!`
-                : `Too dark to read the exact card during the Brownout, but ${neighbor.name} seems to be on the BARRIO side!`,
+                ? `Too dark to read the exact card during the Brownout, but ${target.name} definitely has a MONSTER / DARK aura!`
+                : `Too dark to read the exact card during the Brownout, but ${target.name} seems to be on the BARRIO side!`,
               tone: isEvil ? "danger" : "success",
             });
           } else {
-            const roleDef = ROLES[neighbor.role];
+            const roleDef = ROLES[target.role];
             const isEvil =
-              isMonsterRole(neighbor.role) || neighbor.role === "mangkukulam";
+              isMonsterRole(target.role) || target.role === "mangkukulam";
             this.addPrivateNote(room, marites.id, {
               night: room.dayNumber,
-              title: `${sideLabel} Neighbor Card: ${neighbor.name}`,
-              message: `BINGO! You peeked through your ${sideLabel.toLowerCase()} capiz window and saw ${neighbor.name}'s exact card: ${roleDef.name.toUpperCase()} (${roleDef.factionLabel})!`,
+              title: `Seer Peek: ${target.name}`,
+              message: `BINGO! You peeked through your binoculars and saw ${target.name}'s exact card: ${roleDef.name.toUpperCase()} (${roleDef.factionLabel})!`,
               tone: isEvil ? "danger" : "success",
             });
 
@@ -1740,17 +1813,16 @@ export class GameManager {
               if (mem) {
                 mem.maritesPeeks.push({
                   night: room.dayNumber,
-                  side: isLeft ? "left" : "right",
-                  targetId: neighbor.id,
-                  targetName: neighbor.name,
-                  role: neighbor.role,
+                  targetId: target.id,
+                  targetName: target.name,
+                  role: target.role,
                 });
                 if (isEvil) {
-                  mem.knownMonsters.add(neighbor.id);
-                  adjustSuspicion(mem, neighbor.id, 85);
+                  mem.knownMonsters.add(target.id);
+                  adjustSuspicion(mem, target.id, 85);
                 } else {
-                  mem.knownBarrio.add(neighbor.id);
-                  adjustSuspicion(mem, neighbor.id, -55);
+                  mem.knownBarrio.add(target.id);
+                  adjustSuspicion(mem, target.id, -55);
                 }
               }
             }

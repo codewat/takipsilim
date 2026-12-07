@@ -27,10 +27,13 @@ export interface BotMemory {
   knownBarrio: Set<string>;
   maritesPeeks: Array<{
     night: number;
-    side: "left" | "right";
     targetId: string;
     targetName: string;
     role: RoleId;
+  }>;
+  maritesCenterPeeks: Array<{
+    night: number;
+    roles: RoleId[];
   }>;
   babaylanPurifiedTarget: string | null;
   albularyoSavedLastNight: string | null;
@@ -43,6 +46,7 @@ export function createBotMemory(): BotMemory {
     knownMonsters: new Set<string>(),
     knownBarrio: new Set<string>(),
     maritesPeeks: [],
+    maritesCenterPeeks: [],
     babaylanPurifiedTarget: null,
     albularyoSavedLastNight: null,
     spokenThisDay: 0,
@@ -127,19 +131,26 @@ export function pickBotNightAction(
     }
 
     case "marites": {
-      if (!bot.maritesLeftUsed && !bot.maritesRightUsed) {
+      const alreadyPeekedCenter = (bot.maritesPeekedCenterIndices?.length ?? 0) >= 2;
+      // On Night 1 (or if hasn't checked center yet), 35% chance to peek 2 of 3 Center Cards!
+      if (!alreadyPeekedCenter && dayNumber === 1 && Math.random() < 0.35) {
+        const pairs: Array<[number, number]> = [
+          [0, 1],
+          [0, 2],
+          [1, 2],
+        ];
         return {
-          actionType: Math.random() < 0.5 ? "peek_left" : "peek_right",
+          actionType: "peek_center",
           targetId: null,
+          centerIndices: pickRandom(pairs),
         };
       }
-      if (!bot.maritesLeftUsed) {
-        return { actionType: "peek_left", targetId: null };
-      }
-      if (!bot.maritesRightUsed) {
-        return { actionType: "peek_right", targetId: null };
-      }
-      return { actionType: "skip", targetId: null };
+      const unverified = aliveOthers.filter(
+        (p) => !mem.knownBarrio.has(p.id) && !mem.knownMonsters.has(p.id)
+      );
+      const pool = unverified.length > 0 ? unverified : aliveOthers;
+      const target = pickRandom(pool);
+      return { actionType: "peek_player", targetId: target.id };
     }
 
     case "mangkukulam": {
@@ -232,8 +243,8 @@ export function generateBotDayLine(
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
   if (aliveOthers.length === 0) return null;
 
-  // 1. Marites (Side-Neighbor Seer) with hot card peek intel!
-  if (bot.role === "marites" && mem.maritesPeeks.length > 0) {
+  // 1. Marites (Seer) with hot player OR center card peek intel!
+  if (bot.role === "marites") {
     const caughtPeek = mem.maritesPeeks.find(
       (pk) =>
         (isMonsterRole(pk.role) || pk.role === "mangkukulam") &&
@@ -241,17 +252,26 @@ export function generateBotDayLine(
     );
     if (caughtPeek) {
       return {
-        text: `HOLD MY BINOCULARS! I peeked over the fence to my ${caughtPeek.side} and literally saw ${caughtPeek.targetName}'s card—they're a ${caughtPeek.role.toUpperCase()}! Vote ${caughtPeek.targetName} out!`,
+        text: `HOLD MY BINOCULARS! I peeked at ${caughtPeek.targetName}'s card last night—they're a ${caughtPeek.role.toUpperCase()}! Vote ${caughtPeek.targetName} out right now!`,
         accusedId: caughtPeek.targetId,
+      };
+    }
+    const latestCenter = mem.maritesCenterPeeks[mem.maritesCenterPeeks.length - 1];
+    if (latestCenter && latestCenter.night === dayNumber) {
+      return {
+        text: `Barrio chismis from the Center Table! I peeked at 2 Center Cards last night and saw ${latestCenter.roles
+          .map((r) => r.toUpperCase())
+          .join(" and ")} sitting face-down—so don't let anyone bluff those roles!`,
       };
     }
     const latest = mem.maritesPeeks[mem.maritesPeeks.length - 1];
     if (
+      latest &&
       latest.night === dayNumber &&
       aliveOthers.some((p) => p.id === latest.targetId)
     ) {
       return {
-        text: `Barrio chismis update: I peeked at my ${latest.side} neighbor ${latest.targetName} last night—they're clean! Look at the other side of the circle!`,
+        text: `Barrio chismis update: I checked ${latest.targetName}'s card last night—they're clean! Let's press someone else!`,
         clearedId: latest.targetId,
       };
     }
