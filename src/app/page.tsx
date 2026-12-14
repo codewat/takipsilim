@@ -37,6 +37,7 @@ export default function HomePage() {
   const [playerName, setPlayerName] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [soloPlayerCount, setSoloPlayerCount] = useState(7);
+  const [showSoloAdvanced, setShowSoloAdvanced] = useState(false);
   const [soloModMode, setSoloModMode] = useState(false);
   const [soloForcedRole, setSoloForcedRole] = useState<RoleId | "">("");
   const [soloModPeek, setSoloModPeek] = useState(false);
@@ -188,32 +189,32 @@ export default function HomePage() {
       </nav>
 
       {/* Hero Section */}
-      <section className="mx-auto max-w-6xl px-4 pb-16 pt-4 sm:px-6 sm:pt-8">
+      <section className="mx-auto max-w-6xl px-4 pb-14 pt-2 sm:px-6 sm:pt-6">
         <div className="text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-lantern-400/30 bg-lantern-400/10 px-4 py-1 text-xs font-semibold text-lantern-300">
+          <div className="inline-flex items-center gap-2 rounded-full border border-lantern-400/30 bg-lantern-400/10 px-3.5 py-1 text-[11px] font-semibold text-lantern-300">
             <Sparkles className="h-3.5 w-3.5" />
             Philippine Folklore Mafia &bull; Multi-Device + Smart AI Bots
           </div>
 
-          <h1 className="mt-4 font-display text-4xl font-extrabold tracking-wide text-white sm:text-6xl">
+          <h1 className="mt-3 font-display text-3xl font-extrabold tracking-wide text-white sm:text-5xl">
             Survive the Night in{" "}
             <span className="bg-gradient-to-r from-lantern-300 via-amber-400 to-rose-400 bg-clip-text text-transparent">
               Barangay Takipsilim
             </span>
           </h1>
 
-          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            Monsters are hiding behind friendly smiles in the barrio. Outsmart the{" "}
-            <strong className="text-rose-300">Manananggal</strong>, decode{" "}
-            <strong className="text-emerald-300">Babaylan</strong> wax visions, spill
-            midnight tea as <strong className="text-lantern-300">Marites</strong>, and
-            whatever you do—don&apos;t accidentally vote out the{" "}
+          <p className="mx-auto mt-2.5 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+            Outsmart the <strong className="text-rose-300">Manananggal</strong>,
+            purify Enkanto as the{" "}
+            <strong className="text-emerald-300">Babaylan</strong>, peek secret
+            cards as <strong className="text-lantern-300">Marites</strong>, and
+            never vote out the{" "}
             <strong className="text-purple-300">Tikbalang</strong>!
           </p>
         </div>
 
         {/* Hero Tarot Card Fan */}
-        <div className="mx-auto mt-8 flex max-w-4xl items-center justify-center gap-2 overflow-hidden py-4 sm:gap-4">
+        <div className="mx-auto mt-5 flex max-w-4xl items-center justify-center gap-2 overflow-hidden py-2 sm:mt-7 sm:gap-4 sm:py-3">
           {HERO_CARDS.map((roleId, idx) => {
             const role = ROLES[roleId];
             const rotations = [
@@ -227,7 +228,7 @@ export default function HomePage() {
               <div
                 key={roleId}
                 onClick={() => setGuideOpen(true)}
-                className={`w-28 shrink-0 cursor-pointer transition-transform duration-300 hover:z-20 hover:scale-110 sm:w-36 ${rotations[idx]}`}
+                className={`w-24 shrink-0 cursor-pointer transition-transform duration-300 hover:z-20 hover:scale-110 sm:w-32 ${rotations[idx]}`}
               >
                 <div className="overflow-hidden rounded-xl border border-lantern-400/45 bg-twilight-900 tarot-frame">
                   <div className="relative aspect-[3/4]">
@@ -250,9 +251,9 @@ export default function HomePage() {
         </div>
 
         {/* Nickname + Play Mode Cards */}
-        <div className="mx-auto mt-8 max-w-4xl space-y-5">
+        <div className="mx-auto mt-5 max-w-4xl space-y-4 sm:mt-7">
           {/* Nickname Bar */}
-          <div className="rounded-2xl border border-lantern-400/30 bg-twilight-900/85 p-5 backdrop-blur-md">
+          <div className="rounded-2xl border border-lantern-400/30 bg-twilight-900/85 p-4 backdrop-blur-md sm:p-5">
             <label
               htmlFor="nickname-input"
               className="block text-xs font-bold uppercase tracking-[0.2em] text-lantern-400"
@@ -331,65 +332,80 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* Solo Mod / Test Mode */}
-                <div className="mt-4 rounded-xl border border-purple-400/25 bg-twilight-950/65 p-3">
-                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-purple-200">
-                    <span className="inline-flex items-center gap-1.5">
-                      <FlaskConical className="h-3.5 w-3.5 text-purple-300" />
-                      Mod / Test Mode
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={soloModMode}
-                      onChange={(e) => setSoloModMode(e.target.checked)}
-                      className="h-4 w-4 accent-purple-400"
-                    />
-                  </label>
+                {/* Collapsible Solo Mod / Test Mode */}
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowSoloAdvanced((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-purple-300/90 transition hover:text-purple-200"
+                  >
+                    <FlaskConical className="h-3.5 w-3.5" />
+                    {showSoloAdvanced ? "Hide Mod / Test Options" : "Mod / Test Options"}
+                    {soloModMode && (
+                      <span className="rounded-full bg-purple-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">
+                        On
+                      </span>
+                    )}
+                  </button>
 
-                  {soloModMode && (
-                    <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
-                      <div>
-                        <label
-                          htmlFor="solo-role-select"
-                          className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
-                        >
-                          Play As Character
-                        </label>
-                        <select
-                          id="solo-role-select"
-                          value={soloForcedRole}
-                          onChange={(e) =>
-                            setSoloForcedRole(e.target.value as RoleId | "")
-                          }
-                          className="mt-1 w-full rounded-lg border border-white/15 bg-twilight-900 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-purple-400"
-                        >
-                          <option value="">Random Role</option>
-                          {ROLE_ORDER.map((roleId) => (
-                            <option key={roleId} value={roleId}>
-                              {ROLES[roleId].name} (
-                              {ROLES[roleId].faction === "monsters"
-                                ? "Monster"
-                                : ROLES[roleId].faction === "neutral"
-                                  ? "Neutral"
-                                  : "Barrio"}
-                              )
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] text-purple-200">
-                        <span className="inline-flex items-center gap-1">
-                          <Eye className="h-3 w-3" />
-                          Mod Peek (See All Roles)
-                        </span>
+                  {showSoloAdvanced && (
+                    <div className="mt-2 rounded-xl border border-purple-400/25 bg-twilight-950/65 p-3">
+                      <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-purple-200">
+                        <span>Enable Mod / Test Mode</span>
                         <input
                           type="checkbox"
-                          checked={soloModPeek}
-                          onChange={(e) => setSoloModPeek(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-purple-400"
+                          checked={soloModMode}
+                          onChange={(e) => setSoloModMode(e.target.checked)}
+                          className="h-4 w-4 accent-purple-400"
                         />
                       </label>
+
+                      {soloModMode && (
+                        <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+                          <div>
+                            <label
+                              htmlFor="solo-role-select"
+                              className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
+                            >
+                              Play As Character
+                            </label>
+                            <select
+                              id="solo-role-select"
+                              value={soloForcedRole}
+                              onChange={(e) =>
+                                setSoloForcedRole(e.target.value as RoleId | "")
+                              }
+                              className="mt-1 w-full rounded-lg border border-white/15 bg-twilight-900 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-purple-400"
+                            >
+                              <option value="">Random Role</option>
+                              {ROLE_ORDER.map((roleId) => (
+                                <option key={roleId} value={roleId}>
+                                  {ROLES[roleId].name} (
+                                  {ROLES[roleId].faction === "monsters"
+                                    ? "Monster"
+                                    : ROLES[roleId].faction === "neutral"
+                                      ? "Neutral"
+                                      : "Barrio"}
+                                  )
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] text-purple-200">
+                            <span className="inline-flex items-center gap-1">
+                              <Eye className="h-3 w-3" />
+                              Mod Peek (See All Roles)
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={soloModPeek}
+                              onChange={(e) => setSoloModPeek(e.target.checked)}
+                              className="h-3.5 w-3.5 accent-purple-400"
+                            />
+                          </label>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

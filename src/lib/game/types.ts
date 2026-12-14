@@ -72,21 +72,16 @@ export interface Player {
   avatarSeed: number;
   // Private per-game state
   lastProtectedId?: string | null;
-  lunasUsed?: boolean;
   kulamUsed?: boolean;
-  maritesLeftUsed?: boolean;
-  maritesRightUsed?: boolean;
   maritesPeekedCenterIndices?: number[];
   babaylanAttemptsLeft?: number;
   babaylanPurifiedSomeone?: boolean;
   eliminatedOnDay?: number;
   eliminatedBy?: string;
-  // Afterlife state (once eliminated)
+  // Afterlife state (once eliminated — 1 signature skill each!)
   afterlifeForm?: AfterlifeForm | null;
   angelShieldUsed?: boolean;
-  angelWardUsed?: boolean;
   ladyHauntUsed?: boolean;
-  ladyFogUsed?: boolean;
 }
 
 export interface ChatMessage {
@@ -131,11 +126,7 @@ export interface NightActionPayload {
     | "purify"
     | "convert"
     | "angel_shield"
-    | "angel_ward"
-    | "angel_omen"
     | "lady_haunt"
-    | "lady_fog"
-    | "lady_chill"
     | "skip";
   targetId: string | null;
   centerIndices?: [number, number];
@@ -176,15 +167,8 @@ export interface ClientGameState {
   selfAlive: boolean;
   selfAfterlifeForm: AfterlifeForm | null;
   selfAngelShieldUsed: boolean;
-  selfAngelWardUsed: boolean;
   selfLadyHauntUsed: boolean;
-  selfLadyFogUsed: boolean;
-  selfLunasUsed: boolean;
   selfKulamUsed: boolean;
-  selfMaritesLeftUsed: boolean;
-  selfMaritesRightUsed: boolean;
-  selfLeftNeighborId: string | null;
-  selfRightNeighborId: string | null;
   selfBabaylanAttemptsLeft: number;
   selfBabaylanPurifiedSomeone: boolean;
   selfLastProtectedId: string | null;
@@ -204,14 +188,11 @@ export interface ClientGameState {
   players: ClientPlayerView[];
   aliveMonsterCount: number | null; // Visible ONLY to living Monsters (blind pack — count only, no names!)
   monstersHungover: boolean; // True on the night after Monsters killed a Lasinggero (blocks monster kills!)
-  monsterTeammates: string[];
-  monsterKillVotes: Record<string, string>; // monsterId -> targetId
   dayVotes: Record<string, string>; // voterId -> targetId | "SKIP"
   currentEvent: NightEventType;
   lastNightReport: NightReport | null;
   pendingTanodId: string | null;
   publicMessages: ChatMessage[];
-  monsterMessages: ChatMessage[];
   privateNotes: PrivateNote[];
   winner: WinnerInfo | null;
 }

@@ -98,12 +98,6 @@ export function GameBoard({
   const [sigbinMode, setSigbinMode] = useState<"block" | "kill">("block");
   const [maritesMode, setMaritesMode] = useState<"player" | "center">("player");
   const [pickedCenterCards, setPickedCenterCards] = useState<number[]>([]);
-  const [angelSkill, setAngelSkill] = useState<
-    "angel_shield" | "angel_ward" | "angel_omen"
-  >("angel_shield");
-  const [ladySkill, setLadySkill] = useState<
-    "lady_haunt" | "lady_fog" | "lady_chill"
-  >("lady_haunt");
   const prevPhaseRef = useRef(state.phase);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -158,31 +152,6 @@ export function GameBoard({
     state.aliveMonsterCount,
     state.selfNightSubmitted,
     state.dayNumber,
-  ]);
-
-  // Auto-select available afterlife skill if one was used
-  useEffect(() => {
-    if (state.selfAfterlifeForm === "guardian_angel") {
-      if (angelSkill === "angel_shield" && state.selfAngelShieldUsed) {
-        setAngelSkill(state.selfAngelWardUsed ? "angel_omen" : "angel_ward");
-      } else if (angelSkill === "angel_ward" && state.selfAngelWardUsed) {
-        setAngelSkill("angel_omen");
-      }
-    } else if (state.selfAfterlifeForm === "white_lady") {
-      if (ladySkill === "lady_haunt" && state.selfLadyHauntUsed) {
-        setLadySkill(state.selfLadyFogUsed ? "lady_chill" : "lady_fog");
-      } else if (ladySkill === "lady_fog" && state.selfLadyFogUsed) {
-        setLadySkill("lady_chill");
-      }
-    }
-  }, [
-    state.selfAfterlifeForm,
-    state.selfAngelShieldUsed,
-    state.selfAngelWardUsed,
-    state.selfLadyHauntUsed,
-    state.selfLadyFogUsed,
-    angelSkill,
-    ladySkill,
   ]);
 
   // Sync mute state
@@ -333,37 +302,37 @@ export function GameBoard({
   return (
     <div className={`min-h-screen ${bgClass} transition-colors duration-700`}>
       {/* Sticky Top HUD */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-twilight-950/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
-          <div className="flex items-center gap-2.5">
-            <span className="font-display text-base font-extrabold tracking-widest text-lantern-300 sm:text-lg">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-twilight-950/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="font-display text-sm font-extrabold tracking-widest text-lantern-300 sm:text-base">
               TAKIPSILIM
             </span>
-            <span className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-xs text-slate-300">
+            <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
               {state.roomCode}
             </span>
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-bold ${phaseMeta.tone}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold sm:text-xs ${phaseMeta.tone}`}
             >
-              <PhaseIcon className="h-3.5 w-3.5" />
+              <PhaseIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
               {phaseMeta.label}
             </span>
             {state.phaseEndsAt && secondsLeft > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-twilight-900 px-2.5 py-0.5 font-mono text-xs font-bold text-lantern-300">
-                <Clock className="h-3.5 w-3.5" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-twilight-900 px-2 py-0.5 font-mono text-[11px] font-bold text-lantern-300 sm:text-xs">
+                <Clock className="h-3 w-3" />
                 {secondsLeft}s
               </span>
             ) : (
               state.settings.noTimerHostControl &&
               state.phase !== "game_over" && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-lantern-400/35 bg-lantern-400/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lantern-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-lantern-400/35 bg-lantern-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lantern-300">
                   <TimerOff className="h-3 w-3" />
                   Host Control
                 </span>
               )
             )}
             {isHost && state.settings.modMode && state.settings.modPeekAllRoles && (
-              <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
+              <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
                 Mod Peek
               </span>
             )}
@@ -811,12 +780,19 @@ export function GameBoard({
                       <div>
                         <strong className="text-white">
                           {state.selfAfterlifeForm
-                            ? `Active Afterlife Spirit: ${AFTERLIFE_FORMS[state.selfAfterlifeForm].name} (${AFTERLIFE_FORMS[state.selfAfterlifeForm].allyLabel})`
+                            ? `${AFTERLIFE_FORMS[state.selfAfterlifeForm].name} (${AFTERLIFE_FORMS[state.selfAfterlifeForm].allyLabel})`
                             : "You are now a Barrio Ghost."}
                         </strong>{" "}
                         {state.selfAfterlifeForm
-                          ? "Watch the Day debate closely—your supernatural Night powers awaken every Nightfall!"
-                          : "Watch the rest of the match unfold—just don't whisper spoilers to living friends!"}
+                          ? (state.selfAfterlifeForm === "guardian_angel" &&
+                              state.selfAngelShieldUsed) ||
+                            (state.selfAfterlifeForm === "white_lady" &&
+                              state.selfLadyHauntUsed)
+                            ? "Your one-time spirit power has been spent—enjoy watching the rest of the match!"
+                            : state.selfAfterlifeForm === "guardian_angel"
+                              ? "Your 1-use Divine Shield is ready to protect a villager at Night!"
+                              : "Your 1-use Balete Haunt is ready to block a player's power at Night!"
+                          : "Watch the rest of the match unfold—no spoilers to living friends!"}
                       </div>
                     </div>
                   )}
@@ -945,192 +921,116 @@ export function GameBoard({
                 </div>
               )}
 
-              {/* AFTERLIFE NIGHT ACTION PANEL (Guardian Angel & White Lady) */}
+              {/* AFTERLIFE NIGHT ACTION PANEL (1 signature skill each: Divine Shield or Balete Haunt) */}
               {state.phase === "night" &&
                 !state.selfAlive &&
                 state.settings.enableAfterlife &&
-                state.selfAfterlifeForm && (
-                  <div
-                    className={`rounded-2xl border p-5 shadow-xl ${
-                      state.selfAfterlifeForm === "guardian_angel"
-                        ? "border-amber-400/45 bg-gradient-to-b from-amber-500/15 to-twilight-900/95"
-                        : "border-cyan-400/45 bg-gradient-to-b from-cyan-500/15 to-twilight-900/95"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={AFTERLIFE_FORMS[state.selfAfterlifeForm].image}
-                          alt={AFTERLIFE_FORMS[state.selfAfterlifeForm].name}
-                          className="h-14 w-11 rounded-lg border border-lantern-400/50 object-cover"
-                        />
-                        <div>
-                          <p
-                            className={`text-xs font-bold uppercase tracking-[0.22em] ${
-                              state.selfAfterlifeForm === "guardian_angel"
-                                ? "text-amber-300"
-                                : "text-cyan-300"
-                            }`}
-                          >
-                            Night {state.dayNumber} Afterlife —{" "}
-                            {AFTERLIFE_FORMS[state.selfAfterlifeForm].name}
-                          </p>
-                          <h2 className="mt-0.5 font-display text-xl font-bold text-white">
-                            {state.selfAfterlifeForm === "guardian_angel"
-                              ? "Bless a Living Villager"
-                              : "Haunt the Living Barrio"}
-                          </h2>
-                          <p className="mt-0.5 text-xs text-slate-300">
-                            Choose a spirit power below, then pick a living player!
-                          </p>
+                state.selfAfterlifeForm &&
+                !(
+                  (state.selfAfterlifeForm === "guardian_angel" &&
+                    state.selfAngelShieldUsed) ||
+                  (state.selfAfterlifeForm === "white_lady" &&
+                    state.selfLadyHauntUsed)
+                ) && (() => {
+                  const isAngel = state.selfAfterlifeForm === "guardian_angel";
+                  const spiritAction: "angel_shield" | "lady_haunt" = isAngel
+                    ? "angel_shield"
+                    : "lady_haunt";
+                  return (
+                    <div
+                      className={`rounded-2xl border p-4 shadow-xl sm:p-5 ${
+                        isAngel
+                          ? "border-amber-400/45 bg-gradient-to-b from-amber-500/15 to-twilight-900/95"
+                          : "border-cyan-400/45 bg-gradient-to-b from-cyan-500/15 to-twilight-900/95"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={AFTERLIFE_FORMS[state.selfAfterlifeForm].image}
+                            alt={AFTERLIFE_FORMS[state.selfAfterlifeForm].name}
+                            className="h-12 w-10 rounded-lg border border-lantern-400/50 object-cover"
+                          />
+                          <div>
+                            <p
+                              className={`text-[11px] font-bold uppercase tracking-[0.2em] ${
+                                isAngel ? "text-amber-300" : "text-cyan-300"
+                              }`}
+                            >
+                              {AFTERLIFE_FORMS[state.selfAfterlifeForm].name} • 1 Use
+                            </p>
+                            <h2 className="font-display text-lg font-bold text-white">
+                              {isAngel
+                                ? "Divine Shield — Protect 1 Villager"
+                                : "Balete Haunt — Block 1 Player's Power"}
+                            </h2>
+                            <p className="text-xs text-slate-300">
+                              {isAngel
+                                ? "Pick a living player to shield from a monster attack tonight, or save it for a later night."
+                                : "Pick a living player to terrify and block their night power tonight, or save it for later."}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                      {state.selfNightSubmitted && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-200">
-                          <Check className="h-3.5 w-3.5" />
-                          Spirit Power Locked
-                        </span>
-                      )}
-                    </div>
 
-                    {/* Skill Mode Buttons */}
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {state.selfAfterlifeForm === "guardian_angel" ? (
-                        <>
+                        <div className="flex items-center gap-2">
+                          {state.selfNightSubmitted && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-200">
+                              <Check className="h-3.5 w-3.5" />
+                              Locked
+                            </span>
+                          )}
                           <button
-                            type="button"
-                            disabled={state.selfAngelShieldUsed}
-                            onClick={() => setAngelSkill("angel_shield")}
-                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
-                              angelSkill === "angel_shield"
-                                ? "border-amber-400 bg-amber-400/25 text-amber-100"
-                                : "border-white/10 bg-white/5 text-slate-300"
-                            }`}
-                          >
-                            Divine Shield{" "}
-                            {state.selfAngelShieldUsed ? "• USED" : "• 1 Left"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={state.selfAngelWardUsed}
-                            onClick={() => setAngelSkill("angel_ward")}
-                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
-                              angelSkill === "angel_ward"
-                                ? "border-emerald-400 bg-emerald-500/25 text-emerald-100"
-                                : "border-white/10 bg-white/5 text-slate-300"
-                            }`}
-                          >
-                            Ward of Light{" "}
-                            {state.selfAngelWardUsed ? "• USED" : "• 1 Left"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setAngelSkill("angel_omen")}
-                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                              angelSkill === "angel_omen"
-                                ? "border-lantern-400 bg-lantern-400/20 text-lantern-200"
-                                : "border-white/10 bg-white/5 text-slate-300"
-                            }`}
-                          >
-                            Angel&apos;s Whisper • Unlimited
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={state.selfLadyHauntUsed}
-                            onClick={() => setLadySkill("lady_haunt")}
-                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
-                              ladySkill === "lady_haunt"
-                                ? "border-rose-400 bg-rose-500/25 text-rose-100"
-                                : "border-white/10 bg-white/5 text-slate-300"
-                            }`}
-                          >
-                            Balete Haunt (Block){" "}
-                            {state.selfLadyHauntUsed ? "• USED" : "• 1 Left"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={state.selfLadyFogUsed}
-                            onClick={() => setLadySkill("lady_fog")}
-                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
-                              ladySkill === "lady_fog"
-                                ? "border-cyan-400 bg-cyan-500/25 text-cyan-100"
-                                : "border-white/10 bg-white/5 text-slate-300"
-                            }`}
-                          >
-                            Phantom Fog (Hide){" "}
-                            {state.selfLadyFogUsed ? "• USED" : "• 1 Left"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLadySkill("lady_chill")}
-                            className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                              ladySkill === "lady_chill"
-                                ? "border-purple-400 bg-purple-500/25 text-purple-100"
-                                : "border-white/10 bg-white/5 text-slate-300"
-                            }`}
-                          >
-                            Eerie Chill • Unlimited
-                          </button>
-                        </>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onNightAction({ actionType: "skip", targetId: null })
-                        }
-                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                          state.selfNightActionType === "skip"
-                            ? "border-white/40 bg-white/20 text-white"
-                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                        }`}
-                      >
-                        Rest Tonight (Skip)
-                      </button>
-                    </div>
-
-                    {/* Living Target Grid */}
-                    <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                      {alivePlayers.map((p) => {
-                        const chosenAction =
-                          state.selfAfterlifeForm === "guardian_angel"
-                            ? angelSkill
-                            : ladySkill;
-                        const selected =
-                          state.selfNightTargetId === p.id &&
-                          state.selfNightActionType === chosenAction;
-
-                        return (
-                          <button
-                            key={p.id}
                             type="button"
                             onClick={() =>
-                              onNightAction({
-                                actionType: chosenAction,
-                                targetId: p.id,
-                              })
+                              onNightAction({ actionType: "skip", targetId: null })
                             }
-                            className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
-                              selected
-                                ? "border-lantern-400 bg-lantern-400/20 ring-1 ring-lantern-400"
-                                : "border-white/10 bg-twilight-950/75 hover:border-white/30 hover:bg-white/10"
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                              state.selfNightActionType === "skip"
+                                ? "border-white/40 bg-white/20 text-white"
+                                : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                             }`}
                           >
-                            <span className="truncate text-sm font-bold text-white">
-                              {p.name}
-                            </span>
-                            {selected && (
-                              <Check className="h-4 w-4 shrink-0 text-lantern-300" />
-                            )}
+                            Save for Later (Skip)
                           </button>
-                        );
-                      })}
+                        </div>
+                      </div>
+
+                      {/* Living Target Grid */}
+                      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {alivePlayers.map((p) => {
+                          const selected =
+                            state.selfNightTargetId === p.id &&
+                            state.selfNightActionType === spiritAction;
+
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() =>
+                                onNightAction({
+                                  actionType: spiritAction,
+                                  targetId: p.id,
+                                })
+                              }
+                              className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
+                                selected
+                                  ? "border-lantern-400 bg-lantern-400/20 ring-1 ring-lantern-400"
+                                  : "border-white/10 bg-twilight-950/75 hover:border-white/30 hover:bg-white/10"
+                              }`}
+                            >
+                              <span className="truncate text-sm font-bold text-white">
+                                {p.name}
+                              </span>
+                              {selected && (
+                                <Check className="h-4 w-4 shrink-0 text-lantern-300" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
               {/* NIGHT ACTION PANEL */}
               {state.phase === "night" && state.selfAlive && selfRoleDef && (
@@ -1619,14 +1519,16 @@ export function GameBoard({
 
               {/* PRIVATE CLUES NOTEBOOK */}
               {state.privateNotes.length > 0 && (
-                <div className="rounded-2xl border border-lantern-400/25 bg-twilight-900/80 p-4">
-                  <div className="mb-3 flex items-center gap-2 text-lantern-300">
-                    <ScrollText className="h-4 w-4" />
-                    <h3 className="font-display text-sm font-bold uppercase tracking-wider">
-                      Your Secret Clues Notebook
-                    </h3>
+                <div className="rounded-2xl border border-lantern-400/25 bg-twilight-900/80 p-3.5 sm:p-4">
+                  <div className="mb-2.5 flex items-center justify-between text-lantern-300">
+                    <div className="flex items-center gap-2">
+                      <ScrollText className="h-4 w-4" />
+                      <h3 className="font-display text-xs font-bold uppercase tracking-wider sm:text-sm">
+                        Secret Clues Notebook ({state.privateNotes.length})
+                      </h3>
+                    </div>
                   </div>
-                  <div className="space-y-2">
+                  <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
                     {[...state.privateNotes].reverse().map((note) => {
                       const tone =
                         note.tone === "danger"
@@ -1659,29 +1561,29 @@ export function GameBoard({
 
               {/* 3 CENTER CARDS TABLE STRIP */}
               {state.revealedCenterCards.length === 3 && (
-                <div className="rounded-2xl border border-lantern-400/25 bg-twilight-900/75 p-4">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Moon className="h-4 w-4 text-lantern-400" />
-                      <h3 className="font-display text-sm font-bold uppercase tracking-wider text-lantern-300">
-                        Center of the Barrio (3 Unused Cards)
+                <div className="rounded-2xl border border-lantern-400/20 bg-twilight-900/70 p-3.5">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Moon className="h-3.5 w-3.5 text-lantern-400" />
+                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-lantern-300">
+                        Center Cards (3)
                       </h3>
                     </div>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[10px] text-slate-400">
                       {state.selfRole === "marites"
-                        ? "Marites can peek 2 at night!"
-                        : "Hidden until Game Over"}
+                        ? "Marites can peek 2 at night"
+                        : "Revealed at Game Over"}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                  <div className="grid grid-cols-3 gap-2">
                     {state.revealedCenterCards.map((roleId, idx) => (
                       <div
                         key={idx}
-                        className={`flex items-center gap-2.5 rounded-xl border p-2.5 ${
+                        className={`flex items-center gap-2 rounded-xl border p-2 ${
                           roleId
                             ? "border-lantern-400/50 bg-lantern-400/10"
-                            : "border-white/10 bg-twilight-950/75"
+                            : "border-white/10 bg-twilight-950/70"
                         }`}
                       >
                         {roleId ? (
@@ -1689,28 +1591,28 @@ export function GameBoard({
                             <img
                               src={ROLES[roleId].image}
                               alt={ROLES[roleId].name}
-                              className="h-12 w-9 shrink-0 rounded-md border border-lantern-400/50 object-cover"
+                              className="h-10 w-8 shrink-0 rounded-md border border-lantern-400/50 object-cover"
                             />
                             <div className="min-w-0">
-                              <p className="text-[10px] font-bold uppercase text-lantern-400">
-                                Center #{idx + 1}
+                              <p className="text-[9px] font-bold uppercase text-lantern-400">
+                                #{idx + 1}
                               </p>
-                              <p className="truncate text-xs font-bold text-white">
+                              <p className="truncate text-[11px] font-bold text-white">
                                 {ROLES[roleId].name}
                               </p>
                             </div>
                           </>
                         ) : (
                           <>
-                            <div className="flex h-12 w-9 shrink-0 items-center justify-center rounded-md border border-lantern-400/30 bg-gradient-to-b from-twilight-800 to-twilight-950">
-                              <Moon className="h-4 w-4 text-lantern-400/70" />
+                            <div className="flex h-10 w-8 shrink-0 items-center justify-center rounded-md border border-lantern-400/30 bg-gradient-to-b from-twilight-800 to-twilight-950">
+                              <Moon className="h-3.5 w-3.5 text-lantern-400/70" />
                             </div>
                             <div className="min-w-0">
-                              <p className="text-[10px] font-bold uppercase text-slate-400">
-                                Center #{idx + 1}
+                              <p className="text-[9px] font-bold uppercase text-slate-400">
+                                #{idx + 1}
                               </p>
-                              <p className="truncate text-xs font-semibold text-slate-300">
-                                Face Down
+                              <p className="truncate text-[11px] font-semibold text-slate-400">
+                                Hidden
                               </p>
                             </div>
                           </>

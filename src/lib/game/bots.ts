@@ -412,24 +412,6 @@ export function generateBotReplyToMention(
   ]);
 }
 
-export function generateMonsterWhisper(
-  bot: Player,
-  targetName: string,
-  role: RoleId | null
-): string {
-  if (role === "sigbin") {
-    return pickRandom([
-      `Hehehe... walking backward to scramble ${targetName}'s power tonight!`,
-      `I'll jam ${targetName}'s ritual tonight so they can't interfere.`,
-    ]);
-  }
-  return pickRandom([
-    `Let's swoop down on ${targetName} tonight—their hut smells delicious.`,
-    `Voting ${targetName} for dinner. Don't forget to hide your lower torso!`,
-    `${targetName} talks too much during Day. Let's silence them tonight.`,
-  ]);
-}
-
 export function pickBotAfterlifeForm(bot: Player): AfterlifeForm {
   if (isMonsterRole(bot.role)) {
     return "white_lady";
@@ -455,35 +437,27 @@ export function pickBotAfterlifeAction(
   }
 
   if (bot.afterlifeForm === "guardian_angel") {
+    if (bot.angelShieldUsed) {
+      return { actionType: "skip", targetId: null };
+    }
     const allies = alive.filter((p) => !isMonsterRole(p.role));
     const pool = allies.length > 0 ? allies : alive;
     const preferred = pool.filter((p) => mem.knownBarrio.has(p.id));
     const target = preferred.length > 0 ? pickRandom(preferred) : pickRandom(pool);
 
-    if (!bot.angelShieldUsed && Math.random() < 0.55) {
-      return { actionType: "angel_shield", targetId: target.id };
-    }
-    if (!bot.angelWardUsed && Math.random() < 0.45) {
-      return { actionType: "angel_ward", targetId: target.id };
-    }
     if (Math.random() < 0.65) {
-      return { actionType: "angel_omen", targetId: target.id };
+      return { actionType: "angel_shield", targetId: target.id };
     }
     return { actionType: "skip", targetId: null };
   }
 
-  // White Lady aids Kampon ng Dilim!
+  // White Lady aids Kampon ng Dilim with 1-use Balete Haunt!
+  if (bot.ladyHauntUsed) {
+    return { actionType: "skip", targetId: null };
+  }
   const villagers = alive.filter((p) => !isMonsterRole(p.role));
-  const monsters = alive.filter((p) => isMonsterRole(p.role));
-
-  if (!bot.ladyHauntUsed && villagers.length > 0 && Math.random() < 0.55) {
+  if (villagers.length > 0 && Math.random() < 0.65) {
     return { actionType: "lady_haunt", targetId: pickRandom(villagers).id };
-  }
-  if (!bot.ladyFogUsed && monsters.length > 0 && Math.random() < 0.5) {
-    return { actionType: "lady_fog", targetId: pickRandom(monsters).id };
-  }
-  if (villagers.length > 0 && Math.random() < 0.6) {
-    return { actionType: "lady_chill", targetId: pickRandom(villagers).id };
   }
   return { actionType: "skip", targetId: null };
 }

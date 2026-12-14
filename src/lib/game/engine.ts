@@ -77,7 +77,6 @@ interface InternalRoom {
   pendingTanodId: string | null;
   afterTanodPhase: "day_discussion" | "night" | null;
   publicMessages: ChatMessage[];
-  monsterMessages: ChatMessage[];
   privateNotes: Map<string, PrivateNote[]>;
   winner: WinnerInfo | null;
   phaseTimer: ReturnType<typeof setTimeout> | null;
@@ -164,27 +163,18 @@ export class GameManager {
     this.onBroadcast(room.roomCode);
   }
 
-  private addSystemMessage(
-    room: InternalRoom,
-    text: string,
-    channel: "public" | "monsters" = "public"
-  ): void {
+  private addSystemMessage(room: InternalRoom, text: string): void {
     const msg: ChatMessage = {
       id: uid(),
       senderId: "system",
       senderName: "Barrio Narrator",
       senderIsBot: false,
-      channel: channel === "monsters" ? "monsters" : "system",
+      channel: "system",
       text,
       timestamp: Date.now(),
     };
-    if (channel === "monsters") {
-      room.monsterMessages.push(msg);
-      if (room.monsterMessages.length > 80) room.monsterMessages.shift();
-    } else {
-      room.publicMessages.push(msg);
-      if (room.publicMessages.length > 150) room.publicMessages.shift();
-    }
+    room.publicMessages.push(msg);
+    if (room.publicMessages.length > 150) room.publicMessages.shift();
   }
 
   private addPrivateNote(
@@ -205,32 +195,13 @@ export class GameManager {
       .map((p) => ({ playerId: p.id, socketId: p.socketId! }));
   }
 
-  private getNeighborIds(
-    room: InternalRoom,
-    playerId: string
-  ): { leftId: string | null; rightId: string | null } {
-    const idx = room.players.findIndex((p) => p.id === playerId);
-    if (idx === -1 || room.players.length < 2) {
-      return { leftId: null, rightId: null };
+  private hasAvailableAfterlifePower(room: InternalRoom, p: Player): boolean {
+    if (!room.settings.enableAfterlife || p.alive || !p.afterlifeForm) {
+      return false;
     }
-    const n = room.players.length;
-    let leftId: string | null = null;
-    for (let step = 1; step < n; step++) {
-      const candidate = room.players[(idx - step + n) % n];
-      if (candidate.alive && candidate.id !== playerId) {
-        leftId = candidate.id;
-        break;
-      }
-    }
-    let rightId: string | null = null;
-    for (let step = 1; step < n; step++) {
-      const candidate = room.players[(idx + step) % n];
-      if (candidate.alive && candidate.id !== playerId) {
-        rightId = candidate.id;
-        break;
-      }
-    }
-    return { leftId, rightId };
+    return p.afterlifeForm === "guardian_angel"
+      ? !p.angelShieldUsed
+      : !p.ladyHauntUsed;
   }
 
   public getClientState(roomCode: string, playerId: string): ClientGameState | null {
@@ -281,12 +252,9 @@ export class GameManager {
 
     const selfNightAction = room.nightActions.get(self.id);
     const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
-    const { leftId, rightId } = this.getNeighborIds(room, self.id);
 
     const nightExpectedActors = room.players.filter(
-      (p) =>
-        p.alive ||
-        (room.settings.enableAfterlife && !p.alive && Boolean(p.afterlifeForm))
+      (p) => p.alive || this.hasAvailableAfterlifePower(room, p)
     );
     const nightSubmittedCount = nightExpectedActors.filter((p) =>
       room.nightActions.has(p.id)
@@ -317,15 +285,8 @@ export class GameManager {
       selfAlive: self.alive,
       selfAfterlifeForm: self.afterlifeForm ?? null,
       selfAngelShieldUsed: Boolean(self.angelShieldUsed),
-      selfAngelWardUsed: Boolean(self.angelWardUsed),
       selfLadyHauntUsed: Boolean(self.ladyHauntUsed),
-      selfLadyFogUsed: Boolean(self.ladyFogUsed),
-      selfLunasUsed: Boolean(self.lunasUsed),
       selfKulamUsed: Boolean(self.kulamUsed),
-      selfMaritesLeftUsed: Boolean(self.maritesLeftUsed),
-      selfMaritesRightUsed: Boolean(self.maritesRightUsed),
-      selfLeftNeighborId: leftId,
-      selfRightNeighborId: rightId,
       selfBabaylanAttemptsLeft: self.babaylanAttemptsLeft ?? 0,
       selfBabaylanPurifiedSomeone: Boolean(self.babaylanPurifiedSomeone),
       selfLastProtectedId: self.lastProtectedId ?? null,
@@ -352,8 +313,6 @@ export class GameManager {
         room.phase === "night" &&
         room.monstersHungoverNight === room.dayNumber &&
         (selfIsMonster || showAllRoles),
-      monsterTeammates: [],
-      monsterKillVotes: {},
       dayVotes:
         room.phase === "day_vote" || room.phase === "game_over"
           ? { ...room.dayVotes }
@@ -362,7 +321,6 @@ export class GameManager {
       lastNightReport: room.lastNightReport,
       pendingTanodId: room.pendingTanodId,
       publicMessages: room.publicMessages,
-      monsterMessages: [],
       privateNotes: room.privateNotes.get(self.id) ?? [],
       winner: room.winner,
     };
@@ -426,7 +384,6 @@ export class GameManager {
       pendingTanodId: null,
       afterTanodPhase: null,
       publicMessages: [],
-      monsterMessages: [],
       privateNotes: new Map(),
       winner: null,
       phaseTimer: null,
@@ -782,24 +739,18 @@ export class GameManager {
     room.dayVotes = {};
     room.readyToSkipIds.clear();
     room.privateNotes.clear();
-    room.monsterMessages = [];
     for (const p of room.players) {
       p.alive = true;
       p.role = null;
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
-      p.lunasUsed = false;
       p.kulamUsed = false;
-      p.maritesLeftUsed = false;
-      p.maritesRightUsed = false;
       p.maritesPeekedCenterIndices = [];
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
       p.angelShieldUsed = false;
-      p.angelWardUsed = false;
       p.ladyHauntUsed = false;
-      p.ladyFogUsed = false;
       p.eliminatedOnDay = undefined;
       p.eliminatedBy = undefined;
     }
@@ -889,7 +840,6 @@ export class GameManager {
     room.dayVotes = {};
     room.readyToSkipIds.clear();
     room.publicMessages = [];
-    room.monsterMessages = [];
     room.privateNotes.clear();
     room.botMemories.clear();
 
@@ -899,18 +849,13 @@ export class GameManager {
       p.alive = true;
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
-      p.lunasUsed = false;
       p.kulamUsed = false;
-      p.maritesLeftUsed = false;
-      p.maritesRightUsed = false;
       p.maritesPeekedCenterIndices = [];
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
       p.angelShieldUsed = false;
-      p.angelWardUsed = false;
       p.ladyHauntUsed = false;
-      p.ladyFogUsed = false;
       p.eliminatedOnDay = undefined;
       p.eliminatedBy = undefined;
       if (p.isBot) {
@@ -1094,7 +1039,7 @@ export class GameManager {
 
     if (room.settings.enableAfterlife) {
       const spiritBots = room.players.filter(
-        (p) => p.isBot && !p.alive && p.afterlifeForm
+        (p) => p.isBot && this.hasAvailableAfterlifePower(room, p)
       );
       spiritBots.forEach((bot, idx) => {
         const delay = 1800 + idx * 400 + Math.floor(Math.random() * 600);
@@ -1149,8 +1094,8 @@ export class GameManager {
           : "Awakened as White Lady",
       message:
         form === "guardian_angel"
-          ? "Each night you can aid the living Barrio with Divine Shield (1 use), Ward of Light (1 use), and Angel's Whisper!"
-          : "Each night you can aid the Enkanto with Balete Haunt (1 use), Phantom Fog (1 use), and Eerie Chill!",
+          ? "Once per match at night, use your Divine Shield to protect 1 living player from a monster attack!"
+          : "Once per match at night, use Balete Haunt to terrify 1 living player and block their night power!",
       tone: form === "guardian_angel" ? "success" : "warning",
     });
 
@@ -1183,7 +1128,7 @@ export class GameManager {
       return { ok: false, error: "Player not found." };
     }
 
-    // Dead player acting as Guardian Angel or White Lady
+    // Dead player acting as Guardian Angel or White Lady (1 signature skill each)
     if (!player.alive) {
       if (!room.settings.enableAfterlife || !player.afterlifeForm) {
         return {
@@ -1195,28 +1140,14 @@ export class GameManager {
         if (payload.actionType === "angel_shield" && player.angelShieldUsed) {
           return { ok: false, error: "You already used your Divine Shield!" };
         }
-        if (payload.actionType === "angel_ward" && player.angelWardUsed) {
-          return { ok: false, error: "You already used your Ward of Light!" };
-        }
-        if (
-          !["angel_shield", "angel_ward", "angel_omen", "skip"].includes(
-            payload.actionType
-          )
-        ) {
+        if (!["angel_shield", "skip"].includes(payload.actionType)) {
           return { ok: false, error: "Invalid Guardian Angel action." };
         }
       } else {
         if (payload.actionType === "lady_haunt" && player.ladyHauntUsed) {
           return { ok: false, error: "You already used your Balete Haunt!" };
         }
-        if (payload.actionType === "lady_fog" && player.ladyFogUsed) {
-          return { ok: false, error: "You already used your Phantom Fog!" };
-        }
-        if (
-          !["lady_haunt", "lady_fog", "lady_chill", "skip"].includes(
-            payload.actionType
-          )
-        ) {
+        if (!["lady_haunt", "skip"].includes(payload.actionType)) {
           return { ok: false, error: "Invalid White Lady action." };
         }
       }
@@ -1325,9 +1256,7 @@ export class GameManager {
     if (room.phase !== "night") return;
     if (room.settings.noTimerHostControl) return;
     const activeActors = room.players.filter(
-      (p) =>
-        p.alive ||
-        (room.settings.enableAfterlife && !p.alive && Boolean(p.afterlifeForm))
+      (p) => p.alive || this.hasAvailableAfterlifePower(room, p)
     );
     const allHumansSubmitted = activeActors
       .filter((p) => !p.isBot && p.connected)
@@ -1347,138 +1276,61 @@ export class GameManager {
     if (room.phase !== "night") return;
     this.clearAllTimers(room);
 
-    // Track visits for Marites: targetId -> Set of visitor playerIds
-    const visits = new Map<string, Set<string>>();
-    const recordVisit = (visitorId: string, targetId: string | null) => {
-      if (!targetId || visitorId === targetId) return;
-      const set = visits.get(targetId) ?? new Set<string>();
-      set.add(visitorId);
-      visits.set(targetId, set);
-    };
-
     // Reset bot last-night save flags
     for (const mem of room.botMemories.values()) {
       mem.albularyoSavedLastNight = null;
     }
 
-    // 0. Afterlife Spirits (Guardian Angel & White Lady)
-    const wardedFromSabotage = new Set<string>();
+    // 0. Afterlife Spirits (Guardian Angel: Divine Shield | White Lady: Balete Haunt)
     const protectedByAngel = new Map<string, Player>(); // targetId -> Guardian Angel
     const blockedPlayerIds = new Set<string>();
-    const foggedPlayerIds = new Set<string>();
 
     if (room.settings.enableAfterlife) {
-      // Guardian Angels act first (Ward of Light, Divine Shield, Angel's Whisper)
       const angels = room.players.filter(
         (p) => !p.alive && p.afterlifeForm === "guardian_angel"
       );
       for (const angel of angels) {
         const act = room.nightActions.get(angel.id);
-        if (!act?.targetId) continue;
+        if (!act?.targetId || act.actionType !== "angel_shield" || angel.angelShieldUsed) {
+          continue;
+        }
         const target = room.players.find((p) => p.id === act.targetId && p.alive);
         if (!target) continue;
-
-        if (act.actionType === "angel_shield" && !angel.angelShieldUsed) {
-          angel.angelShieldUsed = true;
-          protectedByAngel.set(target.id, angel);
-          this.addPrivateNote(room, angel.id, {
-            night: room.dayNumber,
-            title: "Divine Shield Cast",
-            message: `You wrapped ${target.name} in golden wings for tonight.`,
-            tone: "success",
-          });
-        } else if (act.actionType === "angel_ward" && !angel.angelWardUsed) {
-          angel.angelWardUsed = true;
-          wardedFromSabotage.add(target.id);
-          this.addPrivateNote(room, angel.id, {
-            night: room.dayNumber,
-            title: "Ward of Light Cast",
-            message: `You blessed ${target.name} against Sigbin sabotage and White Lady haunts tonight.`,
-            tone: "success",
-          });
-        } else if (act.actionType === "angel_omen") {
-          this.addPrivateNote(room, target.id, {
-            night: room.dayNumber,
-            title: "Angel's Whisper",
-            message:
-              "A warm golden breeze drifted past your window. A Guardian Angel is watching over the Barrio—stay sharp!",
-            tone: "info",
-          });
-          this.addPrivateNote(room, angel.id, {
-            night: room.dayNumber,
-            title: "Whisper Sent",
-            message: `You sent a comforting Guardian Angel omen to ${target.name}.`,
-            tone: "info",
-          });
-        }
+        angel.angelShieldUsed = true;
+        protectedByAngel.set(target.id, angel);
+        this.addPrivateNote(room, angel.id, {
+          night: room.dayNumber,
+          title: "Divine Shield Cast",
+          message: `You wrapped ${target.name} in golden wings for tonight.`,
+          tone: "success",
+        });
       }
 
-      // White Ladies act next (Balete Haunt, Phantom Fog, Eerie Chill)
       const ladies = room.players.filter(
         (p) => !p.alive && p.afterlifeForm === "white_lady"
       );
       for (const lady of ladies) {
         const act = room.nightActions.get(lady.id);
-        if (!act?.targetId) continue;
+        if (!act?.targetId || act.actionType !== "lady_haunt" || lady.ladyHauntUsed) {
+          continue;
+        }
         const target = room.players.find((p) => p.id === act.targetId && p.alive);
         if (!target) continue;
-
-        if (act.actionType === "lady_haunt" && !lady.ladyHauntUsed) {
-          lady.ladyHauntUsed = true;
-          if (wardedFromSabotage.has(target.id)) {
-            this.addPrivateNote(room, target.id, {
-              night: room.dayNumber,
-              title: "Haunt Repelled!",
-              message:
-                "A White Lady tried to haunt your hut, but a Guardian Angel's Ward of Light chased her back to the balete tree!",
-              tone: "success",
-            });
-            this.addPrivateNote(room, lady.id, {
-              night: room.dayNumber,
-              title: "Blocked by Light",
-              message: `Your Balete Haunt on ${target.name} was repelled by a Guardian Angel's Ward of Light!`,
-              tone: "warning",
-            });
-          } else {
-            blockedPlayerIds.add(target.id);
-            this.addPrivateNote(room, target.id, {
-              night: room.dayNumber,
-              title: "Haunted by a White Lady!",
-              message:
-                "A floating White Lady tapped on your capiz window at 3 AM! You hid under the blanket and your night power failed!",
-              tone: "warning",
-            });
-            this.addPrivateNote(room, lady.id, {
-              night: room.dayNumber,
-              title: "Balete Haunt Succeeded",
-              message: `You terrified ${target.name} and jammed their night power!`,
-              tone: "danger",
-            });
-          }
-        } else if (act.actionType === "lady_fog" && !lady.ladyFogUsed) {
-          lady.ladyFogUsed = true;
-          foggedPlayerIds.add(target.id);
-          this.addPrivateNote(room, lady.id, {
-            night: room.dayNumber,
-            title: "Phantom Fog Deployed",
-            message: `You wrapped ${target.name} in thick Balete mist—hiding them from Babaylan's Tawas and Marites's binoculars!`,
-            tone: "warning",
-          });
-        } else if (act.actionType === "lady_chill") {
-          this.addPrivateNote(room, target.id, {
-            night: room.dayNumber,
-            title: "Eerie Chill from Balete Drive",
-            message:
-              "You swore you saw a pale figure floating past your porch... Wait, why is your electric fan spinning backward?!",
-            tone: "warning",
-          });
-          this.addPrivateNote(room, lady.id, {
-            night: room.dayNumber,
-            title: "Eerie Chill Sent",
-            message: `You gave ${target.name} goosebumps in the middle of the night.`,
-            tone: "info",
-          });
-        }
+        lady.ladyHauntUsed = true;
+        blockedPlayerIds.add(target.id);
+        this.addPrivateNote(room, target.id, {
+          night: room.dayNumber,
+          title: "Haunted by a White Lady!",
+          message:
+            "A floating White Lady tapped on your capiz window at 3 AM! You hid under the blanket and your night power failed!",
+          tone: "warning",
+        });
+        this.addPrivateNote(room, lady.id, {
+          night: room.dayNumber,
+          title: "Balete Haunt Succeeded",
+          message: `You terrified ${target.name} and jammed their night power!`,
+          tone: "danger",
+        });
       }
     }
 
@@ -1487,25 +1339,14 @@ export class GameManager {
     if (sigbin && !blockedPlayerIds.has(sigbin.id)) {
       const sigAction = room.nightActions.get(sigbin.id);
       if (sigAction?.actionType === "block" && sigAction.targetId) {
-        recordVisit(sigbin.id, sigAction.targetId);
-        if (wardedFromSabotage.has(sigAction.targetId)) {
-          this.addPrivateNote(room, sigAction.targetId, {
-            night: room.dayNumber,
-            title: "Sigbin Repelled!",
-            message:
-              "A Sigbin tried to scramble your gear, but a Guardian Angel's Ward of Light sent it tumbling away!",
-            tone: "success",
-          });
-        } else {
-          blockedPlayerIds.add(sigAction.targetId);
-          this.addPrivateNote(room, sigAction.targetId, {
-            night: room.dayNumber,
-            title: "Sabotaged by a Sigbin!",
-            message:
-              "A bizarre backward-walking creature scrambled your ritual last night. Your night power failed!",
-            tone: "warning",
-          });
-        }
+        blockedPlayerIds.add(sigAction.targetId);
+        this.addPrivateNote(room, sigAction.targetId, {
+          night: room.dayNumber,
+          title: "Sabotaged by a Sigbin!",
+          message:
+            "A bizarre backward-walking creature scrambled your ritual last night. Your night power failed!",
+          tone: "warning",
+        });
       }
     }
 
@@ -1526,7 +1367,6 @@ export class GameManager {
         albularyo.lastProtectedId = act.targetId;
         albularyoActor = albularyo;
         albularyoTargetId = act.targetId;
-        recordVisit(albularyo.id, act.targetId);
       } else {
         albularyo.lastProtectedId = null;
       }
@@ -1562,14 +1402,6 @@ export class GameManager {
         }
       }
       monsterVictimId = pickRandom(topTargets);
-    }
-
-    const primaryKiller =
-      aliveMonsters.find((m) => m.role === "manananggal") ??
-      aliveMonsters.find((m) => m.role === "tiktik") ??
-      aliveMonsters[0];
-    if (primaryKiller && monsterVictimId) {
-      recordVisit(primaryKiller.id, monsterVictimId);
     }
 
     // Resolve monster attack deaths & saves first
@@ -1657,7 +1489,6 @@ export class GameManager {
       if (act?.actionType === "convert" && act.targetId && !witch.kulamUsed) {
         const target = room.players.find((p) => p.id === act.targetId && p.alive);
         if (target) {
-          recordVisit(witch.id, target.id);
           if (isMonsterRole(target.role)) {
             witch.kulamUsed = true;
             this.addPrivateNote(room, witch.id, {
@@ -1715,15 +1546,7 @@ export class GameManager {
       ) {
         const target = room.players.find((p) => p.id === act.targetId && p.alive);
         if (target) {
-          recordVisit(babaylan.id, target.id);
-          if (foggedPlayerIds.has(target.id)) {
-            this.addPrivateNote(room, babaylan.id, {
-              night: room.dayNumber,
-              title: `Purification Blocked by Fog: ${target.name}`,
-              message: `Thick Balete mist from a White Lady disrupted your purification ritual on ${target.name}! Your attempt was not spent.`,
-              tone: "warning",
-            });
-          } else if (isMonsterRole(target.role)) {
+          if (isMonsterRole(target.role)) {
             const oldRoleName = target.role ? ROLES[target.role].name : "Enkanto";
             target.role = "lasinggero";
             babaylan.babaylanAttemptsLeft = 0;
@@ -1825,15 +1648,7 @@ export class GameManager {
       } else if (act?.actionType === "peek_player" && act.targetId) {
         const target = room.players.find((p) => p.id === act.targetId);
         if (target && target.role) {
-          recordVisit(marites.id, target.id);
-          if (foggedPlayerIds.has(target.id)) {
-            this.addPrivateNote(room, marites.id, {
-              night: room.dayNumber,
-              title: `Seer Peek Blocked by Fog: ${target.name}`,
-              message: `Supernatural Balete fog from a White Lady covered ${target.name}'s window! You couldn't read their card.`,
-              tone: "warning",
-            });
-          } else if (room.currentEvent === "brownout") {
+          if (room.currentEvent === "brownout") {
             const isEvil =
               isMonsterRole(target.role) || target.role === "mangkukulam";
             this.addPrivateNote(room, marites.id, {

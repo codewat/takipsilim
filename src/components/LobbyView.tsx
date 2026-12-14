@@ -14,6 +14,8 @@ import {
   BookOpen,
   Bot,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Crown,
   Eye,
@@ -72,6 +74,7 @@ export function LobbyView({
   const [inviteUrl, setInviteUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showModPanel, setShowModPanel] = useState(false);
   const [chatText, setChatText] = useState("");
 
   const selfPlayer = state.players.find((p) => p.id === state.selfId);
@@ -340,11 +343,11 @@ export function LobbyView({
               </div>
 
               {qrDataUrl && (
-                <div className="shrink-0 rounded-2xl border-2 border-lantern-400/50 bg-lantern-300 p-2.5 shadow-lg">
+                <div className="shrink-0 rounded-2xl border-2 border-lantern-400/50 bg-lantern-300 p-2 shadow-lg">
                   <img
                     src={qrDataUrl}
                     alt={`QR code to join room ${state.roomCode}`}
-                    className="h-36 w-36 rounded-lg sm:h-40 sm:w-40"
+                    className="h-32 w-32 rounded-lg sm:h-36 sm:w-36"
                   />
                 </div>
               )}
@@ -395,10 +398,19 @@ export function LobbyView({
                   <button
                     type="button"
                     onClick={() => setShowSettings((s) => !s)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-white/10"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                      showSettings
+                        ? "border-lantern-400/45 bg-lantern-400/15 text-lantern-200"
+                        : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                    }`}
                   >
                     <Settings2 className="h-3.5 w-3.5" />
-                    Timers
+                    Settings
+                    {showSettings ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
                   </button>
                 </div>
               )}
@@ -846,158 +858,166 @@ export function LobbyView({
             )}
           </div>
 
-          {/* Mod / Test Mode Panel (Host / Admin ONLY — completely hidden & redacted from other players) */}
+          {/* Mod / Admin Mode (Host ONLY — collapsed by default for a clean lobby!) */}
           {isHost && (
-            <div className="rounded-2xl border border-purple-400/30 bg-twilight-900/80 p-5 backdrop-blur-md">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border border-purple-400/25 bg-twilight-900/75 backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => setShowModPanel((v) => !v)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-white/[0.02]"
+              >
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-500/20 text-purple-300">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-500/20 text-purple-300">
                     <FlaskConical className="h-4 w-4" />
                   </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-display text-base font-bold text-white">
-                        Mod / Admin Mode
-                      </h3>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-lantern-400/35 bg-lantern-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lantern-300">
-                        <Lock className="h-2.5 w-2.5" />
-                        Host Only
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display text-sm font-bold text-white">
+                      Mod / Admin Mode
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-lantern-400/35 bg-lantern-400/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-lantern-300">
+                      <Lock className="h-2.5 w-2.5" />
+                      Host Only
+                    </span>
+                    {state.settings.modMode && (
+                      <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
+                        Active
                       </span>
-                      {state.settings.modMode && (
-                        <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-400">
-                      Secretly assign specific characters to each player — other players
-                      never see this panel!
-                    </p>
+                    )}
                   </div>
                 </div>
+                {showModPanel ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
+              </button>
 
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-twilight-950/70 px-3 py-2 text-xs font-bold text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={state.settings.modMode}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        modMode: e.target.checked,
-                        hostForcedRole: e.target.checked
-                          ? state.settings.hostForcedRole
-                          : null,
-                        modPlayerRoles: e.target.checked
-                          ? state.settings.modPlayerRoles
-                          : {},
-                        modPeekAllRoles: e.target.checked
-                          ? state.settings.modPeekAllRoles
-                          : false,
-                      })
-                    }
-                    className="h-4 w-4 accent-purple-400"
-                  />
-                  Enable Mod Mode
-                </label>
-              </div>
-
-              {state.settings.modMode && (
-                <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-purple-200">
-                      Secret Character Assignment ({Object.keys(state.settings.modPlayerRoles).length} assigned)
+              {showModPanel && (
+                <div className="border-t border-white/10 px-4 pb-4 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-slate-400">
+                      Secretly assign specific characters to each player — guests never
+                      see this panel!
                     </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {Object.keys(state.settings.modPlayerRoles).length > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleClearModRoles}
-                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/10"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Reset All to Random
-                        </button>
-                      )}
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-purple-400/30 bg-purple-500/10 px-3 py-1.5 text-xs font-semibold text-purple-200">
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>Mod Peek (See All Roles)</span>
-                        <input
-                          type="checkbox"
-                          checked={state.settings.modPeekAllRoles}
-                          onChange={(e) =>
-                            onUpdateSettings({ modPeekAllRoles: e.target.checked })
-                          }
-                          className="h-3.5 w-3.5 accent-purple-400"
-                        />
-                      </label>
-                    </div>
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-twilight-950/70 px-3 py-1.5 text-xs font-bold text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={state.settings.modMode}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            modMode: e.target.checked,
+                            hostForcedRole: e.target.checked
+                              ? state.settings.hostForcedRole
+                              : null,
+                            modPlayerRoles: e.target.checked
+                              ? state.settings.modPlayerRoles
+                              : {},
+                            modPeekAllRoles: e.target.checked
+                              ? state.settings.modPeekAllRoles
+                              : false,
+                          })
+                        }
+                        className="h-4 w-4 accent-purple-400"
+                      />
+                      Enable Mod Mode
+                    </label>
                   </div>
 
-                  {/* Per-player secret role dropdowns */}
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {state.players.map((p) => {
-                      const assignedId =
-                        state.settings.modPlayerRoles[p.id] ??
-                        (p.isHost ? state.settings.hostForcedRole ?? "" : "");
-                      const assignedRole = assignedId ? ROLES[assignedId] : null;
-
-                      return (
-                        <div
-                          key={p.id}
-                          className={`flex items-center justify-between gap-2.5 rounded-xl border p-2.5 transition ${
-                            assignedRole
-                              ? "border-lantern-400/50 bg-lantern-400/10"
-                              : "border-white/10 bg-twilight-950/65"
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            {assignedRole ? (
-                              <img
-                                src={assignedRole.image}
-                                alt={assignedRole.name}
-                                className="h-9 w-7 shrink-0 rounded-md border border-lantern-400/40 object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-9 w-7 shrink-0 items-center justify-center rounded-md border border-white/10 bg-twilight-900 text-slate-400">
-                                {p.isBot ? (
-                                  <Bot className="h-3.5 w-3.5" />
-                                ) : (
-                                  <User className="h-3.5 w-3.5" />
-                                )}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-bold text-white">
-                                {p.name}
-                                {p.id === state.selfId ? " (You)" : ""}
-                              </p>
-                              <p className="text-[10px] text-slate-400">
-                                {p.isBot ? "AI Bot" : p.isHost ? "Host / Mod" : "Player"}
-                              </p>
-                            </div>
-                          </div>
-
-                          <select
-                            aria-label={`Secret character for ${p.name}`}
-                            value={assignedId}
-                            onChange={(e) =>
-                              handleAssignPlayerRole(
-                                p.id,
-                                e.target.value as RoleId | ""
-                              )
-                            }
-                            className="w-36 shrink-0 rounded-lg border border-white/15 bg-twilight-900 px-2 py-1.5 text-xs font-semibold text-white outline-none focus:border-lantern-400"
-                          >
-                            <option value="">Random</option>
-                            {ROLE_ORDER.map((rId) => (
-                              <option key={rId} value={rId}>
-                                {ROLES[rId].name}
-                              </option>
-                            ))}
-                          </select>
+                  {state.settings.modMode && (
+                    <div className="mt-4 space-y-3 border-t border-white/10 pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-purple-200">
+                          Secret Assignments ({Object.keys(state.settings.modPlayerRoles).length})
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {Object.keys(state.settings.modPlayerRoles).length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleClearModRoles}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/10"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Reset All
+                            </button>
+                          )}
+                          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-purple-400/30 bg-purple-500/10 px-3 py-1.5 text-xs font-semibold text-purple-200">
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Mod Peek</span>
+                            <input
+                              type="checkbox"
+                              checked={state.settings.modPeekAllRoles}
+                              onChange={(e) =>
+                                onUpdateSettings({ modPeekAllRoles: e.target.checked })
+                              }
+                              className="h-3.5 w-3.5 accent-purple-400"
+                            />
+                          </label>
                         </div>
-                      );
-                    })}
-                  </div>
+                      </div>
+
+                      {/* Per-player secret role dropdowns */}
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {state.players.map((p) => {
+                          const assignedId =
+                            state.settings.modPlayerRoles[p.id] ??
+                            (p.isHost ? state.settings.hostForcedRole ?? "" : "");
+                          const assignedRole = assignedId ? ROLES[assignedId] : null;
+
+                          return (
+                            <div
+                              key={p.id}
+                              className={`flex items-center justify-between gap-2 rounded-xl border p-2 transition ${
+                                assignedRole
+                                  ? "border-lantern-400/50 bg-lantern-400/10"
+                                  : "border-white/10 bg-twilight-950/65"
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                {assignedRole ? (
+                                  <img
+                                    src={assignedRole.image}
+                                    alt={assignedRole.name}
+                                    className="h-8 w-6 shrink-0 rounded-md border border-lantern-400/40 object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-8 w-6 shrink-0 items-center justify-center rounded-md border border-white/10 bg-twilight-900 text-slate-400">
+                                    {p.isBot ? (
+                                      <Bot className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <User className="h-3.5 w-3.5" />
+                                    )}
+                                  </div>
+                                )}
+                                <span className="truncate text-xs font-bold text-white">
+                                  {p.name}
+                                  {p.id === state.selfId ? " (You)" : ""}
+                                </span>
+                              </div>
+
+                              <select
+                                aria-label={`Secret character for ${p.name}`}
+                                value={assignedId}
+                                onChange={(e) =>
+                                  handleAssignPlayerRole(
+                                    p.id,
+                                    e.target.value as RoleId | ""
+                                  )
+                                }
+                                className="w-32 shrink-0 rounded-lg border border-white/15 bg-twilight-900 px-2 py-1 text-xs font-semibold text-white outline-none focus:border-lantern-400"
+                              >
+                                <option value="">Random</option>
+                                {ROLE_ORDER.map((rId) => (
+                                  <option key={rId} value={rId}>
+                                    {ROLES[rId].name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
