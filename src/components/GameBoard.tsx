@@ -103,6 +103,15 @@ export function GameBoard({
   const selfRoleDef = state.selfRole ? ROLES[state.selfRole] : null;
   const selfIsMonster = isMonsterRole(state.selfRole);
 
+  const monsterTeammatePlayers = useMemo(
+    () => state.players.filter((p) => state.monsterTeammates.includes(p.id)),
+    [state.players, state.monsterTeammates]
+  );
+  const aliveMonsterTeammates = useMemo(
+    () => monsterTeammatePlayers.filter((p) => p.alive),
+    [monsterTeammatePlayers]
+  );
+
   // Play subtle phase SFX on phase transitions
   useEffect(() => {
     if (prevPhaseRef.current !== state.phase) {
@@ -130,14 +139,14 @@ export function GameBoard({
     if (state.selfRole === "sigbin") {
       if (state.monstersHungover) {
         setSigbinMode("block");
-      } else if (state.aliveMonsterCount === 1 && !state.selfNightSubmitted) {
+      } else if (aliveMonsterTeammates.length === 0 && !state.selfNightSubmitted) {
         setSigbinMode("kill");
       }
     }
   }, [
     state.selfRole,
     state.monstersHungover,
-    state.aliveMonsterCount,
+    aliveMonsterTeammates.length,
     state.selfNightSubmitted,
     state.dayNumber,
   ]);
@@ -437,17 +446,36 @@ export function GameBoard({
 
             <RoleCard roleId={state.selfRole} />
 
-            {selfIsMonster && state.aliveMonsterCount !== null && (
+            {selfIsMonster && (
               <div className="rounded-xl border border-blood-500/45 bg-blood-600/15 p-3.5 text-xs text-rose-200">
                 <p className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-rose-300">
                   <Flame className="h-3.5 w-3.5" />
-                  Dark Sense: {state.aliveMonsterCount} Kampon ng Dilim Alive
+                  Your Kampon ng Dilim Pack
                 </p>
-                <p className="mt-1 text-rose-100/90">
-                  You do <strong>not</strong> know who the other Enkanto are! Watch
-                  your Dark Sense count and Secret Clues Notebook for conversion or
-                  purification tremors.
-                </p>
+                {monsterTeammatePlayers.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap justify-center gap-2">
+                    {monsterTeammatePlayers.map((m) => (
+                      <span
+                        key={m.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-blood-500/40 bg-twilight-950/75 px-3 py-1 text-xs font-bold text-rose-100"
+                      >
+                        {m.revealedRole && (
+                          <img
+                            src={ROLES[m.revealedRole].image}
+                            alt={ROLES[m.revealedRole].name}
+                            className="h-4 w-4 rounded-full object-cover"
+                          />
+                        )}
+                        {m.name}
+                        {m.revealedRole ? ` (${ROLES[m.revealedRole].name})` : ""}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-rose-100/90">
+                    You are the sole Kampon ng Dilim predator in the barrio tonight!
+                  </p>
+                )}
               </div>
             )}
 
@@ -579,25 +607,38 @@ export function GameBoard({
                   : "lg:col-span-10 lg:col-start-2"
               }`}
             >
-              {/* DARK SENSE STATUS FOR LIVING MONSTERS (count only, identities hidden!) */}
-              {selfIsMonster &&
-                state.selfAlive &&
-                state.aliveMonsterCount !== null && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blood-500/40 bg-blood-600/15 px-4 py-3 text-xs text-rose-100">
-                    <div className="flex items-center gap-2">
-                      <Flame className="h-4 w-4 shrink-0 text-rose-400" />
-                      <div>
-                        <strong className="uppercase tracking-wider text-rose-300">
-                          Dark Sense: {state.aliveMonsterCount} Enkanto Alive
-                        </strong>
-                        <p className="text-[11px] text-rose-200/80">
-                          Fellow Enkanto identities are hidden — check your Clues
-                          Notebook if someone gets converted or purified!
-                        </p>
+              {/* KAMPON NG DILIM PACK BANNER FOR LIVING MONSTERS */}
+              {selfIsMonster && state.selfAlive && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blood-500/40 bg-blood-600/15 px-4 py-3 text-xs text-rose-100">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Flame className="h-4 w-4 shrink-0 text-rose-400" />
+                    <strong className="uppercase tracking-wider text-rose-300">
+                      Kampon ng Dilim Pack:
+                    </strong>
+                    {monsterTeammatePlayers.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {monsterTeammatePlayers.map((m) => (
+                          <span
+                            key={m.id}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                              m.alive
+                                ? "border-blood-500/40 bg-twilight-950/75 text-rose-100"
+                                : "border-white/10 bg-twilight-950/40 text-slate-400 line-through"
+                            }`}
+                          >
+                            {m.name}
+                            {m.revealedRole ? ` (${ROLES[m.revealedRole].name})` : ""}
+                          </span>
+                        ))}
                       </div>
-                    </div>
+                    ) : (
+                      <span className="text-rose-200/90">
+                        You are the only Kampon ng Dilim monster!
+                      </span>
+                    )}
                   </div>
-                )}
+                </div>
+              )}
               {/* DEAD SPECTATOR OR AFTERLIFE CHOICE */}
               {!state.selfAlive && state.phase !== "tanod_revenge" && (
                 <>
@@ -1013,6 +1054,24 @@ export function GameBoard({
                     </div>
                   )}
 
+                  {/* Live Sigbin Sabotage notice visible to fellow Kampon ng Dilim! */}
+                  {selfIsMonster && state.sigbinSabotage && (
+                    <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
+                      <Zap className="h-4 w-4 shrink-0 text-amber-300" />
+                      <p>
+                        <strong>Sigbin Sabotage:</strong>{" "}
+                        {state.sigbinSabotage.sigbinId === state.selfId
+                          ? "You are"
+                          : `${state.sigbinSabotage.sigbinName} is`}{" "}
+                        sabotaging{" "}
+                        <strong className="text-white">
+                          {state.sigbinSabotage.targetName}
+                        </strong>
+                        &apos;s night power tonight!
+                      </p>
+                    </div>
+                  )}
+
                   {/* Sigbin Mode Switcher (Sabotage Block OR Hunt Kill) */}
                   {state.selfRole === "sigbin" && (
                     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -1040,7 +1099,7 @@ export function GameBoard({
                         Hunt Victim (Kill)
                         {state.monstersHungover
                           ? " • Hungover!"
-                          : state.aliveMonsterCount === 1
+                          : aliveMonsterTeammates.length === 0
                             ? " • Recommended!"
                             : ""}
                       </button>
@@ -1117,14 +1176,32 @@ export function GameBoard({
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                         {alivePlayers
                           .filter((p) => {
-                            // Albularyo can target self; everyone else (including blind Monsters!) targets any other living player
+                            // Albularyo can target self; Monsters exclude self & fellow monster teammates; others exclude self
                             if (state.selfRole === "albularyo") {
                               return true;
+                            }
+                            if (selfIsMonster && state.monsterTeammates.includes(p.id)) {
+                              return false;
                             }
                             return p.id !== state.selfId;
                           })
                           .map((p) => {
                             const selected = state.selfNightTargetId === p.id;
+                            const teammateHuntVoters = selfIsMonster
+                              ? Object.entries(state.monsterKillVotes)
+                                  .filter(
+                                    ([mid, tid]) =>
+                                      tid === p.id && mid !== state.selfId
+                                  )
+                                  .map(
+                                    ([mid]) =>
+                                      state.players.find((pl) => pl.id === mid)?.name ??
+                                      "Teammate"
+                                  )
+                              : [];
+                            const isSigbinSabotaged =
+                              selfIsMonster &&
+                              state.sigbinSabotage?.targetId === p.id;
                             const blockedRepeat =
                               state.selfRole === "albularyo" &&
                               state.selfLastProtectedId === p.id;
@@ -1168,6 +1245,16 @@ export function GameBoard({
                                     <Check className="h-4 w-4 shrink-0 text-lantern-300" />
                                   )}
                                 </div>
+                                {teammateHuntVoters.length > 0 && (
+                                  <span className="mt-1 text-[10px] font-semibold text-rose-300">
+                                    Hunt vote: {teammateHuntVoters.join(", ")}
+                                  </span>
+                                )}
+                                {isSigbinSabotaged && (
+                                  <span className="mt-1 text-[10px] font-semibold text-amber-300">
+                                    Sabotaged by {state.sigbinSabotage?.sigbinName}
+                                  </span>
+                                )}
                                 {blockedRepeat && (
                                   <span className="mt-1 text-[10px] text-amber-300">
                                     Protected last night

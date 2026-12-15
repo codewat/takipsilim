@@ -177,7 +177,14 @@ export interface ClientGameState {
   voteSubmittedCount: number;
   voteExpectedCount: number;
   players: ClientPlayerView[];
-  aliveMonsterCount: number | null; // Visible ONLY to living Monsters (blind pack — count only, no names!)
+  monsterTeammates: string[]; // Fellow Kampon ng Dilim player IDs (visible ONLY to Monsters or Mod Peek)
+  monsterKillVotes: Record<string, string>; // monsterId -> targetId (visible during Night to Monsters or Mod Peek)
+  sigbinSabotage: {
+    sigbinId: string;
+    sigbinName: string;
+    targetId: string;
+    targetName: string;
+  } | null; // Visible during Night to Monsters or Mod Peek when Sigbin uses Sabotage
   monstersHungover: boolean; // True on the night after Monsters killed a Lasinggero (blocks monster kills!)
   dayVotes: Record<string, string>; // voterId -> targetId | "SKIP"
   lastNightReport: NightReport | null;

@@ -76,13 +76,20 @@ export function pickBotNightAction(
       if (monstersHungover) {
         return { actionType: "skip", targetId: null };
       }
-      // Blind pack: monsters don't know who fellow monsters are!
-      const target = pickRandom(aliveOthers);
+      const nonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
+      if (nonMonsters.length === 0) {
+        return { actionType: "skip", targetId: null };
+      }
+      const target = pickRandom(nonMonsters);
       return { actionType: "kill", targetId: target.id };
     }
 
     case "sigbin": {
-      const target = pickRandom(aliveOthers);
+      const nonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
+      if (nonMonsters.length === 0) {
+        return { actionType: "skip", targetId: null };
+      }
+      const target = pickRandom(nonMonsters);
       if (monstersHungover) {
         // Hungover Sigbin cannot Hunt (kill), only Sabotage (block)!
         return { actionType: "block", targetId: target.id };
@@ -164,8 +171,16 @@ export function pickBotDayVote(
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
   if (aliveOthers.length === 0) return "SKIP";
 
-  // Blind Monsters & Mangkukulam vote to blend in (preferring whoever is drawing heat)
-  if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
+  // Monsters avoid voting out fellow monsters; Mangkukulam blends in
+  if (isMonsterRole(bot.role)) {
+    const nonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
+    const pool = nonMonsters.length > 0 ? nonMonsters : aliveOthers;
+    const sorted = [...pool].sort(
+      (a, b) => (mem.suspicion[b.id] ?? 0) - (mem.suspicion[a.id] ?? 0)
+    );
+    return Math.random() < 0.7 ? sorted[0].id : pickRandom(pool).id;
+  }
+  if (bot.role === "mangkukulam") {
     const sorted = [...aliveOthers].sort(
       (a, b) => (mem.suspicion[b.id] ?? 0) - (mem.suspicion[a.id] ?? 0)
     );
@@ -305,9 +320,12 @@ export function generateBotDayLine(
     return { text: pickRandom(baitLines) };
   }
 
-  // 5. Monster or Mangkukulam bluffing & framing someone (blind to fellow monsters!)
+  // 5. Monster or Mangkukulam bluffing & framing a villager
   if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
-    const target = pickRandom(aliveOthers);
+    const candidates = isMonsterRole(bot.role)
+      ? aliveOthers.filter((p) => !isMonsterRole(p.role))
+      : aliveOthers;
+    const target = pickRandom(candidates.length > 0 ? candidates : aliveOthers);
     const bluffs = [
       `Not gonna lie, ${target.name} has been suspiciously quiet since sunrise. Checking your basement, ${target.name}?`,
       `Wait a minute—why did ${target.name} smell like bat wings and sulfur earlier? Just asking questions!`,

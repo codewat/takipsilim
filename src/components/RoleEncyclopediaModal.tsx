@@ -76,9 +76,9 @@ export function RoleEncyclopediaModal({
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Everyone gets 1 secret Philippine folklore card. At night, Monsters
-                blindly hunt in the dark (they only know how many Enkanto are alive!)
-                while defenders and neutrals use their abilities.
+                Everyone gets 1 secret Philippine folklore card. At night, Kampon ng
+                Dilim monsters see their teammates and coordinate their hunt while
+                defenders and neutrals use their abilities.
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-twilight-950/70 p-4">

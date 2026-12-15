@@ -215,6 +215,8 @@ export class GameManager {
         revealedRole = p.role;
       } else if (p.id === self.id) {
         revealedRole = p.role;
+      } else if (selfIsMonster && isMonsterRole(p.role)) {
+        revealedRole = p.role;
       } else if (!p.alive && room.settings.revealRoleOnDeath) {
         revealedRole = p.role;
       }
@@ -238,11 +240,36 @@ export class GameManager {
       };
     });
 
-    // Blind pack: monsters NEVER see who fellow monsters are — only how many are alive!
-    const aliveMonsterCount =
-      selfIsMonster || showAllRoles
-        ? room.players.filter((p) => p.alive && isMonsterRole(p.role)).length
-        : null;
+    const canSeePackIntel = selfIsMonster || showAllRoles;
+    const monsterTeammates = canSeePackIntel
+      ? room.players
+          .filter((p) => isMonsterRole(p.role) && p.id !== self.id)
+          .map((p) => p.id)
+      : [];
+
+    const monsterKillVotes =
+      canSeePackIntel && room.phase === "night"
+        ? { ...room.monsterKillVotes }
+        : {};
+
+    let sigbinSabotage: ClientGameState["sigbinSabotage"] = null;
+    if (canSeePackIntel && room.phase === "night") {
+      const activeSigbin = room.players.find((p) => p.alive && p.role === "sigbin");
+      if (activeSigbin) {
+        const sigAct = room.nightActions.get(activeSigbin.id);
+        if (sigAct?.actionType === "block" && sigAct.targetId) {
+          const sabTarget = room.players.find((p) => p.id === sigAct.targetId);
+          if (sabTarget) {
+            sigbinSabotage = {
+              sigbinId: activeSigbin.id,
+              sigbinName: activeSigbin.name,
+              targetId: sabTarget.id,
+              targetName: sabTarget.name,
+            };
+          }
+        }
+      }
+    }
 
     const selfNightAction = room.nightActions.get(self.id);
     const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
@@ -296,7 +323,9 @@ export class GameManager {
       voteSubmittedCount,
       voteExpectedCount: aliveAll.length,
       players,
-      aliveMonsterCount,
+      monsterTeammates,
+      monsterKillVotes,
+      sigbinSabotage,
       monstersHungover:
         room.phase === "night" &&
         room.monstersHungoverNight === room.dayNumber &&
@@ -1098,6 +1127,21 @@ export class GameManager {
       return { ok: true };
     }
 
+    // Prevent monsters from hunting or sabotaging fellow Kampon ng Dilim teammates
+    if (
+      isMonsterRole(player.role) &&
+      (payload.actionType === "kill" || payload.actionType === "block") &&
+      payload.targetId
+    ) {
+      const targetPlayer = room.players.find((p) => p.id === payload.targetId);
+      if (targetPlayer && isMonsterRole(targetPlayer.role)) {
+        return {
+          ok: false,
+          error: "You cannot target your fellow Kampon ng Dilim teammate!",
+        };
+      }
+    }
+
     // Lambanog Hangover blocks all Kampon ng Dilim kill attempts on the following night!
     if (
       room.monstersHungoverNight === room.dayNumber &&
@@ -1247,11 +1291,12 @@ export class GameManager {
       }
     }
 
-    // 1. Sigbin roleblock
+    // 1. Sigbin roleblock (also notifies fellow Kampon ng Dilim who was sabotaged!)
     const sigbin = room.players.find((p) => p.alive && p.role === "sigbin");
     if (sigbin && !blockedPlayerIds.has(sigbin.id)) {
       const sigAction = room.nightActions.get(sigbin.id);
       if (sigAction?.actionType === "block" && sigAction.targetId) {
+        const sabTarget = room.players.find((p) => p.id === sigAction.targetId);
         blockedPlayerIds.add(sigAction.targetId);
         this.addPrivateNote(room, sigAction.targetId, {
           night: room.dayNumber,
@@ -1260,6 +1305,21 @@ export class GameManager {
             "A bizarre backward-walking creature scrambled your ritual last night. Your night power failed!",
           tone: "warning",
         });
+        if (sabTarget) {
+          for (const m of room.players) {
+            if (m.alive && isMonsterRole(m.role)) {
+              this.addPrivateNote(room, m.id, {
+                night: room.dayNumber,
+                title: `Sigbin Sabotaged ${sabTarget.name}!`,
+                message:
+                  m.id === sigbin.id
+                    ? `You walked backward and sabotaged ${sabTarget.name}'s night power!`
+                    : `${sigbin.name} (Sigbin) used Sabotage on ${sabTarget.name} last night, blocking their night power!`,
+                tone: "info",
+              });
+            }
+          }
+        }
       }
     }
 
@@ -1412,9 +1472,12 @@ export class GameManager {
             if (target.isBot) {
               room.botMemories.set(target.id, createBotMemory());
             }
-            const newMonsterTotal = room.players.filter(
-              (p) => p.alive && isMonsterRole(p.role)
-            ).length;
+            const otherMonsters = room.players.filter(
+              (p) => p.alive && isMonsterRole(p.role) && p.id !== target.id
+            );
+            const packNames = otherMonsters
+              .map((m) => `${m.name} (${ROLES[m.role!].name})`)
+              .join(", ");
             this.addPrivateNote(room, witch.id, {
               night: room.dayNumber,
               title: `Kulam Complete: ${target.name} Turned!`,
@@ -1424,19 +1487,20 @@ export class GameManager {
             this.addPrivateNote(room, target.id, {
               night: room.dayNumber,
               title: "CURSED INTO AN ENKANTO!",
-              message: `The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! You are now part of Kampon ng Dilim (${newMonsterTotal} Enkanto alive—identities remain hidden!).`,
+              message:
+                otherMonsters.length > 0
+                  ? `The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! Your fellow Kampon ng Dilim packmates: ${packNames}.`
+                  : "The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! You are now hunting for Kampon ng Dilim!",
               tone: "danger",
             });
-            // Notify all OTHER living Monsters anonymously (no names!)
-            for (const m of room.players) {
-              if (m.alive && isMonsterRole(m.role) && m.id !== target.id) {
-                this.addPrivateNote(room, m.id, {
-                  night: room.dayNumber,
-                  title: "Dark Sense: A New Enkanto Awakened!",
-                  message: `You sense dark magic pulsing through the barrio—someone was just converted into an Enkanto! (${newMonsterTotal} Enkanto now hide in the barrio, identities unknown.)`,
-                  tone: "danger",
-                });
-              }
+            // Notify all OTHER living Monsters of their new packmate!
+            for (const m of otherMonsters) {
+              this.addPrivateNote(room, m.id, {
+                night: room.dayNumber,
+                title: `New Pack Member: ${target.name} Joined!`,
+                message: `The Mangkukulam cursed ${target.name} into a TIKTIK! They are now on Kampon ng Dilim's side.`,
+                tone: "danger",
+              });
             }
           }
         }
@@ -1479,13 +1543,13 @@ export class GameManager {
                 "Sacred Tawas smoke washed away your Enkanto curse! You are now a human LASINGGERO (Barrio Villager)—help the Barrio win!",
               tone: "success",
             });
-            // Notify all remaining living Monsters anonymously (no names!)
+            // Notify all remaining living Monsters that their packmate was purified!
             for (const m of room.players) {
               if (m.alive && isMonsterRole(m.role)) {
                 this.addPrivateNote(room, m.id, {
                   night: room.dayNumber,
-                  title: "Dark Sense: An Enkanto Was Purified!",
-                  message: `A cold tremor hits the pack—one of your fellow Enkanto was converted back into a human Lasinggero by the Babaylan! (${remainingMonsterTotal} Enkanto remain alive.)`,
+                  title: `Pack Member Purified: ${target.name}!`,
+                  message: `The Babaylan cleansed ${target.name} back into a human Lasinggero! They are no longer on Kampon ng Dilim's side (${remainingMonsterTotal} Enkanto remain alive).`,
                   tone: "warning",
                 });
               }

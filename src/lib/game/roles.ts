@@ -11,7 +11,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Lead nocturnal hunter. Leaves their lower half behind the sari-sari store to swoop down on a villager each night.",
     nightActionDesc:
-      "Choose a target to hunt tonight. You do NOT know who the other Enkanto are—use your Dark Sense count to avoid hunting your own pack!",
+      "Choose a villager to hunt tonight alongside your fellow Kampon ng Dilim. You can see your teammates' hunt votes and who the Sigbin is sabotaging!",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers before they banish all Kampon ng Dilim.",
     comedyFlavor:
@@ -29,7 +29,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Cunning nocturnal Enkanto that hunts alongside the Manananggal—and the monstrous form villagers turn into when cursed by the Mangkukulam!",
     nightActionDesc:
-      "Vote on tonight's victim in the dark. You only know how many Enkanto are alive—not who they are! Watch out for the Babaylan's purification ritual.",
+      "Coordinate with your fellow Kampon ng Dilim to vote on tonight's victim! Watch out for the Babaylan's purification ritual.",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside your fellow monsters.",
     comedyFlavor:
@@ -47,7 +47,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Chaotic kangaroo-goat cryptid that walks backward and scrambles one villager's night power.",
     nightActionDesc:
-      "Each night, choose between Sabotage (block 1 player's night power) OR Hunt (join the midnight kill vote—crucial if you're the last Enkanto left!).",
+      "Each night, choose between Sabotage (block 1 villager's night power—your fellow monsters will see who you sabotaged!) OR Hunt (join the midnight kill vote).",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside Kampon ng Dilim.",
     comedyFlavor:
