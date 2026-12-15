@@ -31,10 +31,6 @@ export interface BotMemory {
     targetName: string;
     role: RoleId;
   }>;
-  maritesCenterPeeks: Array<{
-    night: number;
-    roles: RoleId[];
-  }>;
   babaylanPurifiedTarget: string | null;
   albularyoSavedLastNight: string | null;
   spokenThisDay: number;
@@ -46,7 +42,6 @@ export function createBotMemory(): BotMemory {
     knownMonsters: new Set<string>(),
     knownBarrio: new Set<string>(),
     maritesPeeks: [],
-    maritesCenterPeeks: [],
     babaylanPurifiedTarget: null,
     albularyoSavedLastNight: null,
     spokenThisDay: 0,
@@ -139,20 +134,6 @@ export function pickBotNightAction(
     }
 
     case "marites": {
-      const alreadyPeekedCenter = (bot.maritesPeekedCenterIndices?.length ?? 0) >= 2;
-      // On Night 1 (or if hasn't checked center yet), 35% chance to peek 2 of 3 Center Cards!
-      if (!alreadyPeekedCenter && dayNumber === 1 && Math.random() < 0.35) {
-        const pairs: Array<[number, number]> = [
-          [0, 1],
-          [0, 2],
-          [1, 2],
-        ];
-        return {
-          actionType: "peek_center",
-          targetId: null,
-          centerIndices: pickRandom(pairs),
-        };
-      }
       const unverified = aliveOthers.filter(
         (p) => !mem.knownBarrio.has(p.id) && !mem.knownMonsters.has(p.id)
       );
@@ -251,7 +232,7 @@ export function generateBotDayLine(
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
   if (aliveOthers.length === 0) return null;
 
-  // 1. Marites (Seer) with hot player OR center card peek intel!
+  // 1. Marites (Seer) with hot player peek intel!
   if (bot.role === "marites") {
     const caughtPeek = mem.maritesPeeks.find(
       (pk) =>
@@ -262,14 +243,6 @@ export function generateBotDayLine(
       return {
         text: `HOLD MY BINOCULARS! I peeked at ${caughtPeek.targetName}'s card last night—they're a ${caughtPeek.role.toUpperCase()}! Vote ${caughtPeek.targetName} out right now!`,
         accusedId: caughtPeek.targetId,
-      };
-    }
-    const latestCenter = mem.maritesCenterPeeks[mem.maritesCenterPeeks.length - 1];
-    if (latestCenter && latestCenter.night === dayNumber) {
-      return {
-        text: `Barrio chismis from the Center Table! I peeked at 2 Center Cards last night and saw ${latestCenter.roles
-          .map((r) => r.toUpperCase())
-          .join(" and ")} sitting face-down—so don't let anyone bluff those roles!`,
       };
     }
     const latest = mem.maritesPeeks[mem.maritesPeeks.length - 1];

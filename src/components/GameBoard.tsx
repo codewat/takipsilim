@@ -96,8 +96,6 @@ export function GameBoard({
   const [showMyCard, setShowMyCard] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [sigbinMode, setSigbinMode] = useState<"block" | "kill">("block");
-  const [maritesMode, setMaritesMode] = useState<"player" | "center">("player");
-  const [pickedCenterCards, setPickedCenterCards] = useState<number[]>([]);
   const prevPhaseRef = useRef(state.phase);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -127,15 +125,6 @@ export function GameBoard({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeMessages.length]);
-
-  // Reset Marites local center-card selection on new Night
-  useEffect(() => {
-    if (state.phase === "night") {
-      setPickedCenterCards(
-        state.selfNightCenterIndices ? [...state.selfNightCenterIndices] : []
-      );
-    }
-  }, [state.phase, state.dayNumber, state.selfNightCenterIndices]);
 
   // Auto-default Sigbin mode: forced to Sabotage (block) when hungover, or Hunt (kill) if last Enkanto standing
   useEffect(() => {
@@ -210,29 +199,6 @@ export function GameBoard({
       default:
         break;
     }
-  };
-
-  const handleToggleCenterCard = (idx: number) => {
-    if (state.selfRole !== "marites" || !state.selfAlive) return;
-    setPickedCenterCards((prev) => {
-      let next: number[];
-      if (prev.includes(idx)) {
-        next = prev.filter((i) => i !== idx);
-      } else if (prev.length >= 2) {
-        next = [prev[1], idx];
-      } else {
-        next = [...prev, idx];
-      }
-      if (next.length === 2) {
-        const sorted = [...next].sort((a, b) => a - b) as [number, number];
-        onNightAction({
-          actionType: "peek_center",
-          targetId: null,
-          centerIndices: sorted,
-        });
-      }
-      return next;
-    });
   };
 
   const phaseMeta = useMemo(() => {
@@ -561,28 +527,6 @@ export function GameBoard({
                 )}
               </div>
             </div>
-
-            {/* 3 Center Cards Reveal (Game Over) */}
-            {state.revealedCenterCards.length === 3 && (
-              <div className="rounded-2xl border border-lantern-400/30 bg-twilight-900/80 p-5">
-                <h3 className="mb-3 font-display text-lg font-bold text-lantern-300">
-                  3 Center Cards Revealed (Unused in the Barrio)
-                </h3>
-                <div className="grid grid-cols-3 gap-3 max-w-xl">
-                  {state.revealedCenterCards.map((roleId, idx) => (
-                    <div key={idx} className="space-y-1">
-                      {roleId && (
-                        <RoleCard
-                          roleId={roleId}
-                          compact
-                          subtitleOverride={`Center #${idx + 1}`}
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Full Cast Reveal */}
             <div className="rounded-2xl border border-white/10 bg-twilight-900/80 p-5">
@@ -1206,120 +1150,7 @@ export function GameBoard({
                       </div>
                     )}
 
-                  {/* Marites (Barrio Seer): Choose 1 Player Card OR 2 of 3 Center Cards */}
-                  {state.selfRole === "marites" ? (
-                    <div className="mt-4 space-y-4">
-                      {/* Seer Mode Toggle */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setMaritesMode("player")}
-                          className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                            maritesMode === "player"
-                              ? "border-mystic-400 bg-mystic-500/25 text-emerald-100"
-                              : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                          }`}
-                        >
-                          Option 1: Peek 1 Player&apos;s Card
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMaritesMode("center")}
-                          className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                            maritesMode === "center"
-                              ? "border-lantern-400 bg-lantern-400/25 text-lantern-100"
-                              : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                          }`}
-                        >
-                          Option 2: Peek 2 of 3 Center Cards
-                        </button>
-                      </div>
-
-                      {maritesMode === "player" ? (
-                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                          {alivePlayers
-                            .filter((p) => p.id !== state.selfId)
-                            .map((p) => {
-                              const selected =
-                                state.selfNightActionType === "peek_player" &&
-                                state.selfNightTargetId === p.id;
-                              return (
-                                <button
-                                  key={p.id}
-                                  type="button"
-                                  onClick={() => handleSelectNightTarget(p.id)}
-                                  className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
-                                    selected
-                                      ? "border-lantern-400 bg-lantern-400/20 ring-1 ring-lantern-400"
-                                      : "border-white/10 bg-twilight-950/75 hover:border-mystic-400/60 hover:bg-mystic-500/15"
-                                  }`}
-                                >
-                                  <span className="truncate text-sm font-bold text-white">
-                                    {p.name}
-                                  </span>
-                                  {selected && (
-                                    <Check className="h-4 w-4 shrink-0 text-lantern-300" />
-                                  )}
-                                </button>
-                              );
-                            })}
-                        </div>
-                      ) : (
-                        <div className="space-y-2.5">
-                          <p className="text-xs text-slate-300">
-                            Tap any <strong>2 of the 3 Center Cards</strong> below to
-                            peek at them tonight ({pickedCenterCards.length}/2 selected):
-                          </p>
-                          <div className="grid grid-cols-3 gap-3">
-                            {[0, 1, 2].map((idx) => {
-                              const alreadyRevealed = state.revealedCenterCards[idx];
-                              const isPicked = pickedCenterCards.includes(idx);
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() => handleToggleCenterCard(idx)}
-                                  className={`flex flex-col items-center justify-center rounded-xl border p-3 text-center transition ${
-                                    isPicked
-                                      ? "border-lantern-400 bg-lantern-400/20 ring-2 ring-lantern-400/70"
-                                      : "border-white/15 bg-twilight-950/80 hover:border-lantern-400/50 hover:bg-lantern-400/10"
-                                  }`}
-                                >
-                                  {alreadyRevealed ? (
-                                    <>
-                                      <img
-                                        src={ROLES[alreadyRevealed].image}
-                                        alt={ROLES[alreadyRevealed].name}
-                                        className="h-20 w-16 rounded-lg border border-lantern-400/50 object-cover"
-                                      />
-                                      <p className="mt-1.5 text-xs font-bold text-lantern-300">
-                                        {ROLES[alreadyRevealed].name}
-                                      </p>
-                                      <span className="text-[10px] text-slate-400">
-                                        Center #{idx + 1} (Seen)
-                                      </span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <div className="flex h-20 w-16 items-center justify-center rounded-lg border border-lantern-400/35 bg-gradient-to-b from-twilight-800 to-twilight-950">
-                                        <Moon className="h-6 w-6 text-lantern-400/80" />
-                                      </div>
-                                      <p className="mt-1.5 font-display text-xs font-bold text-white">
-                                        Center #{idx + 1}
-                                      </p>
-                                      <span className="text-[10px] text-slate-400">
-                                        {isPicked ? "Selected ✓" : "Tap to peek"}
-                                      </span>
-                                    </>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ) : selfRoleDef.hasNightAction ? (
+                  {selfRoleDef.hasNightAction ? (
                     <div className="mt-4">
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                         {alivePlayers
@@ -1555,70 +1386,6 @@ export function GameBoard({
                         </div>
                       );
                     })}
-                  </div>
-                </div>
-              )}
-
-              {/* 3 CENTER CARDS TABLE STRIP */}
-              {state.revealedCenterCards.length === 3 && (
-                <div className="rounded-2xl border border-lantern-400/20 bg-twilight-900/70 p-3.5">
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <Moon className="h-3.5 w-3.5 text-lantern-400" />
-                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-lantern-300">
-                        Center Cards (3)
-                      </h3>
-                    </div>
-                    <span className="text-[10px] text-slate-400">
-                      {state.selfRole === "marites"
-                        ? "Marites can peek 2 at night"
-                        : "Revealed at Game Over"}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    {state.revealedCenterCards.map((roleId, idx) => (
-                      <div
-                        key={idx}
-                        className={`flex items-center gap-2 rounded-xl border p-2 ${
-                          roleId
-                            ? "border-lantern-400/50 bg-lantern-400/10"
-                            : "border-white/10 bg-twilight-950/70"
-                        }`}
-                      >
-                        {roleId ? (
-                          <>
-                            <img
-                              src={ROLES[roleId].image}
-                              alt={ROLES[roleId].name}
-                              className="h-10 w-8 shrink-0 rounded-md border border-lantern-400/50 object-cover"
-                            />
-                            <div className="min-w-0">
-                              <p className="text-[9px] font-bold uppercase text-lantern-400">
-                                #{idx + 1}
-                              </p>
-                              <p className="truncate text-[11px] font-bold text-white">
-                                {ROLES[roleId].name}
-                              </p>
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            <div className="flex h-10 w-8 shrink-0 items-center justify-center rounded-md border border-lantern-400/30 bg-gradient-to-b from-twilight-800 to-twilight-950">
-                              <Moon className="h-3.5 w-3.5 text-lantern-400/70" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-[9px] font-bold uppercase text-slate-400">
-                                #{idx + 1}
-                              </p>
-                              <p className="truncate text-[11px] font-semibold text-slate-400">
-                                Hidden
-                              </p>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ))}
                   </div>
                 </div>
               )}

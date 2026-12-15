@@ -73,7 +73,6 @@ export interface Player {
   // Private per-game state
   lastProtectedId?: string | null;
   kulamUsed?: boolean;
-  maritesPeekedCenterIndices?: number[];
   babaylanAttemptsLeft?: number;
   babaylanPurifiedSomeone?: boolean;
   eliminatedOnDay?: number;
@@ -122,14 +121,12 @@ export interface NightActionPayload {
     | "block"
     | "protect"
     | "peek_player"
-    | "peek_center"
     | "purify"
     | "convert"
     | "angel_shield"
     | "lady_haunt"
     | "skip";
   targetId: string | null;
-  centerIndices?: [number, number];
 }
 
 export interface WinnerInfo {
@@ -174,9 +171,7 @@ export interface ClientGameState {
   selfLastProtectedId: string | null;
   selfNightSubmitted: boolean;
   selfNightTargetId: string | null;
-  selfNightCenterIndices: [number, number] | null;
   selfNightActionType: NightActionPayload["actionType"] | null;
-  revealedCenterCards: Array<RoleId | null>; // Always 3 slots during match (null = face-down)
   selfVoteTargetId: string | null;
   selfReadyToSkip: boolean;
   readyToSkipCount: number;

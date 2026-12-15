@@ -22,7 +22,6 @@ import {
 import {
   buildRoleDeck,
   isMonsterRole,
-  pickExtraCenterRoles,
   ROLES,
 } from "./roles";
 import type {
@@ -65,7 +64,6 @@ interface InternalRoom {
   phaseEndsAt: number | null;
   settings: RoomSettings;
   players: Player[];
-  centerCards: RoleId[];
   monstersHungoverNight: number | null; // Night number when Monsters cannot kill (after killing Lasinggero)
   botMemories: Map<string, BotMemory>;
   nightActions: Map<string, NightActionPayload>;
@@ -292,13 +290,7 @@ export class GameManager {
       selfLastProtectedId: self.lastProtectedId ?? null,
       selfNightSubmitted: room.nightActions.has(self.id),
       selfNightTargetId: selfNightAction?.targetId ?? null,
-      selfNightCenterIndices: selfNightAction?.centerIndices ?? null,
       selfNightActionType: selfNightAction?.actionType ?? null,
-      revealedCenterCards: room.centerCards.map((roleId, idx) =>
-        showAllRoles || self.maritesPeekedCenterIndices?.includes(idx)
-          ? roleId
-          : null
-      ),
       selfVoteTargetId: room.dayVotes[self.id] ?? null,
       selfReadyToSkip: room.readyToSkipIds.has(self.id),
       readyToSkipCount: room.readyToSkipIds.size,
@@ -372,7 +364,6 @@ export class GameManager {
         modPeekAllRoles: modMode ? Boolean(options?.modPeekAllRoles) : false,
       },
       players: [host],
-      centerCards: [],
       monstersHungoverNight: null,
       botMemories: new Map(),
       nightActions: new Map(),
@@ -730,7 +721,6 @@ export class GameManager {
     room.dayNumber = 0;
     room.phaseEndsAt = null;
     room.winner = null;
-    room.centerCards = [];
     room.lastNightReport = null;
     room.pendingTanodId = null;
     room.afterTanodPhase = null;
@@ -745,7 +735,6 @@ export class GameManager {
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
       p.kulamUsed = false;
-      p.maritesPeekedCenterIndices = [];
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
@@ -767,10 +756,6 @@ export class GameManager {
         ? [...room.settings.customDeck]
         : buildRoleDeck(room.players.length);
 
-    // Add 3 extra folklore cards to create the N + 3 pool (3 cards will sit face-down in the Center!)
-    const extraCenterRoles = pickExtraCenterRoles(baseDeck);
-    const fullPool: RoleId[] = [...baseDeck, ...extraCenterRoles];
-
     // Mod / Test Mode: apply secret per-player assignments (and/or hostForcedRole)!
     const assignedRoles = new Map<string, RoleId>();
     if (room.settings.modMode) {
@@ -787,8 +772,8 @@ export class GameManager {
       }
     }
 
-    // Reserve assigned roles from the full N + 3 pool
-    const remainingPool = [...fullPool];
+    // Reserve assigned roles from the exact N-card deck
+    const remainingPool = [...baseDeck];
     for (const forced of assignedRoles.values()) {
       const exactIdx = remainingPool.indexOf(forced);
       if (exactIdx >= 0) {
@@ -806,28 +791,7 @@ export class GameManager {
       }
     }
 
-    const unassignedCount = room.players.length - assignedRoles.size;
-    // Shuffle until dealt player cards have >= 1 monster AND monsters < nonMonsters
-    let shuffledPool = shuffle(remainingPool);
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const candidatePlayerRoles: RoleId[] = [
-        ...assignedRoles.values(),
-        ...shuffledPool.slice(0, unassignedCount),
-      ];
-      const mCount = candidatePlayerRoles.filter((r) => isMonsterRole(r)).length;
-      const nonMCount = candidatePlayerRoles.length - mCount;
-      if (mCount >= 1 && mCount < nonMCount) {
-        break;
-      }
-      shuffledPool = shuffle(remainingPool);
-    }
-
-    const dealtToUnassigned = shuffledPool.slice(0, unassignedCount);
-    const centerThree = shuffledPool.slice(unassignedCount, unassignedCount + 3);
-    while (centerThree.length < 3) {
-      centerThree.push("lasinggero");
-    }
-    room.centerCards = centerThree;
+    const dealtToUnassigned = shuffle(remainingPool);
     room.monstersHungoverNight = null;
 
     room.dayNumber = 0;
@@ -850,7 +814,6 @@ export class GameManager {
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
       p.kulamUsed = false;
-      p.maritesPeekedCenterIndices = [];
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
@@ -1205,20 +1168,7 @@ export class GameManager {
     }
 
     if (player.role === "marites") {
-      if (payload.actionType === "peek_center") {
-        const indices = payload.centerIndices;
-        if (
-          !indices ||
-          indices.length !== 2 ||
-          indices[0] === indices[1] ||
-          indices.some((i) => i < 0 || i > 2)
-        ) {
-          return {
-            ok: false,
-            error: "Pick exactly 2 different Center Cards (from the 3 in the center)!",
-          };
-        }
-      } else if (payload.actionType === "peek_player") {
+      if (payload.actionType === "peek_player") {
         if (!payload.targetId || payload.targetId === player.id) {
           return { ok: false, error: "Pick another living player to peek at!" };
         }
@@ -1612,40 +1562,11 @@ export class GameManager {
       }
     }
 
-    // 6. Marites (Seer): Peek 1 living player's card OR peek 2 of the 3 Center Cards!
+    // 6. Marites (Seer): Peek 1 living player's exact card!
     const marites = room.players.find((p) => p.alive && p.role === "marites");
     if (marites && !blockedPlayerIds.has(marites.id)) {
       const act = room.nightActions.get(marites.id);
-      if (act?.actionType === "peek_center" && act.centerIndices) {
-        const [i1, i2] = act.centerIndices;
-        const r1 = room.centerCards[i1];
-        const r2 = room.centerCards[i2];
-        if (r1 && r2) {
-          const prev = new Set(marites.maritesPeekedCenterIndices ?? []);
-          prev.add(i1);
-          prev.add(i2);
-          marites.maritesPeekedCenterIndices = [...prev];
-
-          const d1 = ROLES[r1];
-          const d2 = ROLES[r2];
-          this.addPrivateNote(room, marites.id, {
-            night: room.dayNumber,
-            title: `Center Cards #${i1 + 1} & #${i2 + 1} Peeked!`,
-            message: `You flipped two cards in the center of the barrio: Center #${i1 + 1} is ${d1.name.toUpperCase()} (${d1.factionLabel}), and Center #${i2 + 1} is ${d2.name.toUpperCase()} (${d2.factionLabel})!`,
-            tone: "info",
-          });
-
-          if (marites.isBot) {
-            const mem = room.botMemories.get(marites.id);
-            if (mem) {
-              mem.maritesCenterPeeks.push({
-                night: room.dayNumber,
-                roles: [r1, r2],
-              });
-            }
-          }
-        }
-      } else if (act?.actionType === "peek_player" && act.targetId) {
+      if (act?.actionType === "peek_player" && act.targetId) {
         const target = room.players.find((p) => p.id === act.targetId);
         if (target && target.role) {
           if (room.currentEvent === "brownout") {
