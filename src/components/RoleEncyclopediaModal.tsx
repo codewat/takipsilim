@@ -4,16 +4,18 @@ import { useState } from "react";
 import { AFTERLIFE_FORMS, ROLE_ORDER, ROLES } from "@/lib/game/roles";
 import type { Faction, RoleId } from "@/lib/game/types";
 import { RoleCard } from "./RoleCard";
-import { BookOpen, Moon, Sun, Users, X } from "lucide-react";
+import { BookOpen, Ghost, Moon, Sparkles, Sun, Users, X } from "lucide-react";
 
 interface RoleEncyclopediaModalProps {
   open: boolean;
   onClose: () => void;
+  instructionsOnly?: boolean;
 }
 
 export function RoleEncyclopediaModal({
   open,
   onClose,
+  instructionsOnly = false,
 }: RoleEncyclopediaModalProps) {
   const [filter, setFilter] = useState<"all" | Faction>("all");
   const [selectedRole, setSelectedRole] = useState<RoleId | null>(null);
@@ -25,18 +27,30 @@ export function RoleEncyclopediaModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6">
-      <div className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-lantern-400/30 bg-twilight-900 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className={`relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-lantern-400/30 bg-twilight-900 shadow-2xl ${
+          instructionsOnly ? "max-w-3xl" : "max-w-5xl"
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <BookOpen className="h-5 w-5 text-lantern-400" />
             <div>
               <h2 className="font-display text-lg font-bold tracking-wide text-lantern-300 sm:text-xl">
-                Takipsilim Field Guide & Rules
+                {instructionsOnly
+                  ? "How to Play Takipsilim"
+                  : "Takipsilim Field Guide & Rules"}
               </h2>
               <p className="text-xs text-slate-400">
-                How to survive the night in Barangay Takipsilim
+                {instructionsOnly
+                  ? "Quick guide to surviving the night in Barangay Takipsilim"
+                  : "Rules, creatures, and afterlife spirits"}
               </p>
             </div>
           </div>
@@ -62,9 +76,10 @@ export function RoleEncyclopediaModal({
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Everyone gets a secret Philippine folklore card. At night, Monsters
-                pick a victim while the Babaylan, Albularyo, Marites, and Mangkukulam
-                secretly use their abilities.
+                Everyone gets 1 secret folklore card, while <strong>3 extra cards</strong>{" "}
+                sit face-down in the Center. At night, Monsters blindly hunt in the dark
+                (they only know how many Enkanto are alive!) while defenders and neutrals
+                use their abilities.
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-twilight-950/70 p-4">
@@ -75,9 +90,9 @@ export function RoleEncyclopediaModal({
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                At sunrise, the barrio learns who survived (or whose torso was left
-                behind the sari-sari store). Share clues, interrogate suspects, and
-                expose bluffs in chat!
+                At sunrise, the barrio learns who survived the night. Share clues,
+                interrogate suspects, and expose bluffs—in chat or face-to-face using{" "}
+                <strong>No Chat Mode</strong>!
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-twilight-950/70 p-4">
@@ -88,14 +103,69 @@ export function RoleEncyclopediaModal({
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Vote to banish 1 suspect! <strong>Barrio</strong> wins by banishing
-                all monsters. <strong>Kampon ng Dilim</strong> wins when monsters
-                equal villagers. <strong>Tikbalang</strong> wins instantly if voted
-                out!
+                Vote to banish 1 suspect! <strong>Barrio</strong> wins by banishing or
+                purifying all monsters. <strong>Kampon ng Dilim</strong> wins when
+                monsters equal villagers. <strong>Tikbalang</strong> wins instantly if
+                voted out!
               </p>
             </div>
           </div>
 
+          {instructionsOnly && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-lantern-400/20 bg-twilight-950/70 p-4">
+                <div className="flex items-center gap-2 text-lantern-300">
+                  <Sparkles className="h-4 w-4" />
+                  <span className="text-xs font-bold uppercase tracking-wider">
+                    3 Center Cards &amp; Barrio Events
+                  </span>
+                </div>
+                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
+                  <li>
+                    &bull; <strong>3 Center Cards:</strong> 3 unused roles stay face-down
+                    until Game Over—only <strong>Marites</strong> can peek at 2 of them
+                    at night!
+                  </li>
+                  <li>
+                    &bull; <strong>Pulang Buwan (Blood Moon):</strong> Disables the
+                    Albularyo&apos;s garlic shield for one night.
+                  </li>
+                  <li>
+                    &bull; <strong>Barrio Brownout &amp; Full Moon:</strong> Random
+                    midnight twists that blur clues or boost protection.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-cyan-400/20 bg-twilight-950/70 p-4">
+                <div className="flex items-center gap-2 text-cyan-300">
+                  <Ghost className="h-4 w-4" />
+                  <span className="text-xs font-bold uppercase tracking-wider">
+                    Afterlife &amp; Party Options
+                  </span>
+                </div>
+                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
+                  <li>
+                    &bull; <strong>Afterlife Spirits:</strong> Eliminated players can
+                    return once as a <strong>Guardian Angel</strong> (1-use shield) or{" "}
+                    <strong>White Lady</strong> (1-use block).
+                  </li>
+                  <li>
+                    &bull; <strong>Party Modes:</strong> Hosts can turn on{" "}
+                    <strong>No Chat Mode</strong> and <strong>No Timer (Host Control)</strong>{" "}
+                    for live group play!
+                  </li>
+                  <li>
+                    &bull; <strong>Tip:</strong> Tap any character card on the homepage
+                    to inspect its exact ability.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {!instructionsOnly && (
+          <>
           {/* Faction Filters */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-base font-bold text-white">
@@ -207,6 +277,8 @@ export function RoleEncyclopediaModal({
               })}
             </div>
           </div>
+          </>
+          )}
         </div>
       </div>
     </div>

@@ -1,8 +1,8 @@
 "use client";
 
-import { ROLES } from "@/lib/game/roles";
-import type { RoleId } from "@/lib/game/types";
-import { Flame, Shield, Sparkles } from "lucide-react";
+import { AFTERLIFE_FORMS, ROLES } from "@/lib/game/roles";
+import type { AfterlifeForm, RoleId } from "@/lib/game/types";
+import { Flame, Ghost, Shield, Sparkles } from "lucide-react";
 
 interface RoleCardProps {
   roleId: RoleId;
@@ -132,6 +132,116 @@ export function RoleCard({ roleId, compact = false, subtitleOverride }: RoleCard
         <p className="border-t border-white/10 pt-2.5 text-xs italic text-lantern-300/80">
           &ldquo;{role.comedyFlavor}&rdquo;
         </p>
+      </div>
+    </div>
+  );
+}
+
+interface AfterlifeCardProps {
+  formId: AfterlifeForm;
+  compact?: boolean;
+}
+
+export function AfterlifeCard({ formId, compact = false }: AfterlifeCardProps) {
+  const info = AFTERLIFE_FORMS[formId];
+  const isAngel = formId === "guardian_angel";
+  const pill = isAngel
+    ? "bg-amber-400/20 text-amber-200 border-amber-400/50"
+    : "bg-cyan-400/20 text-cyan-200 border-cyan-400/50";
+  const border = isAngel ? "border-amber-400/45" : "border-cyan-400/45";
+  const glow = isAngel
+    ? "from-amber-400/20 via-transparent to-transparent"
+    : "from-cyan-400/20 via-transparent to-transparent";
+
+  if (compact) {
+    return (
+      <div
+        className={`group relative overflow-hidden rounded-xl border ${border} bg-twilight-900/90 tarot-frame transition-transform duration-200 hover:-translate-y-1`}
+      >
+        <div className="relative aspect-[3/4] w-full overflow-hidden bg-twilight-950">
+          <img
+            src={info.image}
+            alt={info.name}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-twilight-950 via-twilight-950/35 to-transparent" />
+          <div className="absolute left-2.5 top-2.5">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-md ${pill}`}
+            >
+              <Ghost className="h-3 w-3" />
+              Afterlife
+            </span>
+          </div>
+          <div className="absolute inset-x-0 bottom-0 p-3">
+            <h4 className="font-display text-base font-bold tracking-wide text-lantern-300">
+              {info.name}
+            </h4>
+            <p className="text-[11px] text-slate-300 line-clamp-1">
+              {info.title}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`relative mx-auto w-full max-w-sm overflow-hidden rounded-2xl border ${border} bg-twilight-900/95 tarot-frame`}
+    >
+      <div className={`pointer-events-none absolute inset-0 bg-gradient-to-b ${glow}`} />
+
+      <div className="relative aspect-[3/4] w-full overflow-hidden bg-twilight-950">
+        <img
+          src={info.image}
+          alt={info.name}
+          className="h-full w-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-twilight-900 via-twilight-950/30 to-transparent" />
+        <div className="absolute left-3 top-3">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wider backdrop-blur-md ${pill}`}
+          >
+            <Ghost className="h-3.5 w-3.5" />
+            Afterlife Spirit
+          </span>
+        </div>
+        <div className="absolute inset-x-0 bottom-0 p-4">
+          <p className="text-xs font-medium uppercase tracking-[0.2em] text-lantern-400/90">
+            {info.title}
+          </p>
+          <h3 className="font-display text-2xl font-bold tracking-wide text-white drop-shadow">
+            {info.name}
+          </h3>
+        </div>
+      </div>
+
+      <div className="relative space-y-3 p-4 text-sm">
+        <p className="leading-relaxed text-slate-200">{info.shortDesc}</p>
+
+        {info.skills.map((skill) => (
+          <div
+            key={skill.id}
+            className="rounded-xl border border-white/10 bg-twilight-950/70 p-3"
+          >
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-lantern-400">
+              {skill.name} ({skill.uses})
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-300">
+              {skill.desc}
+            </p>
+          </div>
+        ))}
+
+        <div className="rounded-xl border border-white/10 bg-twilight-950/70 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-mystic-400">
+            Allegiance
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-300">
+            {info.allyLabel} — unlocked when you are eliminated during a match!
+          </p>
+        </div>
       </div>
     </div>
   );

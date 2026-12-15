@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ROLE_ORDER, ROLES } from "@/lib/game/roles";
-import type { RoleId } from "@/lib/game/types";
+import type { AfterlifeForm, RoleId } from "@/lib/game/types";
 import {
   getOrCreatePlayerId,
   getSavedPlayerName,
   getSocket,
   savePlayerName,
 } from "@/lib/socket";
-import { RoleCard } from "@/components/RoleCard";
+import { AfterlifeCard, RoleCard } from "@/components/RoleCard";
 import { RoleEncyclopediaModal } from "@/components/RoleEncyclopediaModal";
 import {
   ArrowRight,
@@ -22,6 +22,7 @@ import {
   QrCode,
   Sparkles,
   Users,
+  X,
 } from "lucide-react";
 
 const HERO_CARDS = [
@@ -45,6 +46,9 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [inspectedCard, setInspectedCard] = useState<
+    { kind: "role"; id: RoleId } | { kind: "afterlife"; id: AfterlifeForm } | null
+  >(null);
   const nicknameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -184,7 +188,7 @@ export default function HomePage() {
           className="inline-flex items-center gap-1.5 rounded-xl border border-lantern-400/35 bg-lantern-400/10 px-3.5 py-2 text-xs font-bold text-lantern-300 transition hover:bg-lantern-400/20"
         >
           <BookOpen className="h-4 w-4" />
-          How to Play & Creatures
+          How to Play
         </button>
       </nav>
 
@@ -227,7 +231,7 @@ export default function HomePage() {
             return (
               <div
                 key={roleId}
-                onClick={() => setGuideOpen(true)}
+                onClick={() => setInspectedCard({ kind: "role", id: roleId })}
                 className={`w-24 shrink-0 cursor-pointer transition-transform duration-300 hover:z-20 hover:scale-110 sm:w-32 ${rotations[idx]}`}
               >
                 <div className="overflow-hidden rounded-xl border border-lantern-400/45 bg-twilight-900 tarot-frame">
@@ -492,45 +496,78 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Full 10-Creature Gallery Strip */}
-        <div className="mt-14">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.25em] text-lantern-400">
-                10 Illustrated Philippine Folklore Roles
-              </p>
-              <h2 className="font-display text-2xl font-bold text-white">
-                Meet the Creatures &amp; Barrio Defenders
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setGuideOpen(true)}
-              className="text-xs font-semibold text-lantern-300 underline-offset-4 hover:underline"
-            >
-              Read full abilities &rarr;
-            </button>
+        {/* Full 12-Card Gallery (10 Playable Roles + 2 Afterlife Spirits) */}
+        <div className="mt-12">
+          <div className="mb-4">
+            <p className="text-xs font-bold uppercase tracking-[0.25em] text-lantern-400">
+              12 Illustrated Philippine Folklore Cards
+            </p>
+            <h2 className="font-display text-2xl font-bold text-white">
+              Meet the Creatures, Defenders &amp; Spirits
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Tap any card to view its abilities and role details.
+            </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {ROLE_ORDER.map((roleId) => (
               <button
                 key={roleId}
                 type="button"
-                onClick={() => setGuideOpen(true)}
+                onClick={() => setInspectedCard({ kind: "role", id: roleId })}
                 className="text-left focus:outline-none"
               >
                 <RoleCard roleId={roleId} compact />
+              </button>
+            ))}
+            {(["guardian_angel", "white_lady"] as const).map((formId) => (
+              <button
+                key={formId}
+                type="button"
+                onClick={() => setInspectedCard({ kind: "afterlife", id: formId })}
+                className="text-left focus:outline-none"
+              >
+                <AfterlifeCard formId={formId} compact />
               </button>
             ))}
           </div>
         </div>
       </section>
 
+      {/* Pure Game Instructions Modal */}
       <RoleEncyclopediaModal
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
+        instructionsOnly
       />
+
+      {/* Character / Afterlife Spirit Detail Modal (opens on clicking any card) */}
+      {inspectedCard && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setInspectedCard(null)}
+        >
+          <div
+            className="relative max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setInspectedCard(null)}
+              className="absolute right-2.5 top-2.5 z-20 rounded-full border border-white/20 bg-twilight-950/90 p-2 text-white shadow-lg transition hover:bg-twilight-800"
+              aria-label="Close character info"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            {inspectedCard.kind === "role" ? (
+              <RoleCard roleId={inspectedCard.id} />
+            ) : (
+              <AfterlifeCard formId={inspectedCard.id} />
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Sticky mobile-friendly error toast so errors are ALWAYS visible even when scrolled */}
       {error && (
