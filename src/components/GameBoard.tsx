@@ -94,7 +94,6 @@ export function GameBoard({
   const [muted, setMuted] = useState(false);
   const [showMyCard, setShowMyCard] = useState(false);
   const [chatInput, setChatInput] = useState("");
-  const [sigbinMode, setSigbinMode] = useState<"block" | "kill">("block");
   const prevPhaseRef = useRef(state.phase);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -106,10 +105,6 @@ export function GameBoard({
   const monsterTeammatePlayers = useMemo(
     () => state.players.filter((p) => state.monsterTeammates.includes(p.id)),
     [state.players, state.monsterTeammates]
-  );
-  const aliveMonsterTeammates = useMemo(
-    () => monsterTeammatePlayers.filter((p) => p.alive),
-    [monsterTeammatePlayers]
   );
 
   // Play subtle phase SFX on phase transitions
@@ -133,23 +128,6 @@ export function GameBoard({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeMessages.length]);
-
-  // Auto-default Sigbin mode: forced to Sabotage (block) when hungover, or Hunt (kill) if last Enkanto standing
-  useEffect(() => {
-    if (state.selfRole === "sigbin") {
-      if (state.monstersHungover) {
-        setSigbinMode("block");
-      } else if (aliveMonsterTeammates.length === 0 && !state.selfNightSubmitted) {
-        setSigbinMode("kill");
-      }
-    }
-  }, [
-    state.selfRole,
-    state.monstersHungover,
-    aliveMonsterTeammates.length,
-    state.selfNightSubmitted,
-    state.dayNumber,
-  ]);
 
   // Sync mute state
   const toggleMute = () => {
@@ -187,10 +165,9 @@ export function GameBoard({
     switch (state.selfRole) {
       case "manananggal":
       case "tiktik":
-        onNightAction({ actionType: "kill", targetId });
-        break;
       case "sigbin":
-        onNightAction({ actionType: sigbinMode, targetId });
+      case "tikbalang":
+        onNightAction({ actionType: "kill", targetId });
         break;
       case "babaylan":
         onNightAction({ actionType: "purify", targetId });
@@ -304,6 +281,11 @@ export function GameBoard({
                   Host Control
                 </span>
               )
+            )}
+            {state.settings.gameMode === "kulam_outbreak" && (
+              <span className="rounded-full border border-purple-400/45 bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
+                Kulam Outbreak
+              </span>
             )}
             {isHost && state.settings.modMode && state.settings.modPeekAllRoles && (
               <span className="rounded-full border border-purple-400/50 bg-purple-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-200">
@@ -507,9 +489,7 @@ export function GameBoard({
               className={`rounded-2xl border p-6 text-center shadow-2xl ${
                 state.winner.faction === "monsters"
                   ? "border-blood-500/50 bg-gradient-to-b from-blood-600/25 to-twilight-900/90"
-                  : state.winner.faction === "tikbalang"
-                    ? "border-purple-400/50 bg-gradient-to-b from-purple-600/25 to-twilight-900/90"
-                    : "border-mystic-400/50 bg-gradient-to-b from-mystic-500/25 to-twilight-900/90"
+                  : "border-mystic-400/50 bg-gradient-to-b from-mystic-500/25 to-twilight-900/90"
               }`}
             >
               <Trophy className="mx-auto h-12 w-12 text-lantern-400" />
@@ -1034,74 +1014,17 @@ export function GameBoard({
                         <strong>Lambanog Hangover!</strong> Kampon ng Dilim drank a
                         Lasinggero&apos;s 100-proof blood last night—monsters{" "}
                         <strong>CANNOT kill anyone tonight</strong>!
-                        {state.selfRole === "sigbin"
-                          ? " You can still Sabotage (Block) a villager's power."
-                          : ""}
                       </p>
-                      {state.selfRole !== "sigbin" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNightAction({ actionType: "skip", targetId: null })
-                          }
-                          className="rounded-xl bg-amber-400/30 px-3.5 py-2 text-xs font-bold text-amber-100 hover:bg-amber-400/45"
-                        >
-                          {state.selfNightSubmitted
-                            ? "Sleeping It Off ✓"
-                            : "Sleep It Off (Skip)"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Live Sigbin Sabotage notice visible to fellow Kampon ng Dilim! */}
-                  {selfIsMonster && state.sigbinSabotage && (
-                    <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
-                      <Zap className="h-4 w-4 shrink-0 text-amber-300" />
-                      <p>
-                        <strong>Sigbin Sabotage:</strong>{" "}
-                        {state.sigbinSabotage.sigbinId === state.selfId
-                          ? "You are"
-                          : `${state.sigbinSabotage.sigbinName} is`}{" "}
-                        sabotaging{" "}
-                        <strong className="text-white">
-                          {state.sigbinSabotage.targetName}
-                        </strong>
-                        &apos;s night power tonight!
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Sigbin Mode Switcher (Sabotage Block OR Hunt Kill) */}
-                  {state.selfRole === "sigbin" && (
-                    <div className="mt-4 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setSigbinMode("block")}
-                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                          sigbinMode === "block"
-                            ? "border-amber-400 bg-amber-500/25 text-amber-100"
-                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                        }`}
+                        onClick={() =>
+                          onNightAction({ actionType: "skip", targetId: null })
+                        }
+                        className="rounded-xl bg-amber-400/30 px-3.5 py-2 text-xs font-bold text-amber-100 hover:bg-amber-400/45"
                       >
-                        Sabotage Power (Block)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={state.monstersHungover}
-                        onClick={() => setSigbinMode("kill")}
-                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                          sigbinMode === "kill" && !state.monstersHungover
-                            ? "border-rose-400 bg-rose-500/25 text-rose-100"
-                            : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                        }`}
-                      >
-                        Hunt Victim (Kill)
-                        {state.monstersHungover
-                          ? " • Hungover!"
-                          : aliveMonsterTeammates.length === 0
-                            ? " • Recommended!"
-                            : ""}
+                        {state.selfNightSubmitted
+                          ? "Sleeping It Off ✓"
+                          : "Sleep It Off (Skip)"}
                       </button>
                     </div>
                   )}
@@ -1111,13 +1034,15 @@ export function GameBoard({
                     <div className="mt-4 flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded-xl border px-3.5 py-2 text-xs font-bold ${
-                          state.selfKulamUsed
+                          state.selfKulamUsesLeft <= 0
                             ? "border-white/10 bg-white/5 text-slate-400"
                             : "border-purple-400 bg-purple-500/25 text-purple-100"
                         }`}
                       >
-                        Kulam: Turn into Enkanto{" "}
-                        {state.selfKulamUsed ? "• USED" : "• 1 Left"}
+                        Kulam: Convert to Monster{" "}
+                        {state.selfKulamUsesLeft <= 0
+                          ? "• USED"
+                          : `• ${state.selfKulamUsesLeft} Left`}
                       </span>
                       <button
                         type="button"
@@ -1130,7 +1055,7 @@ export function GameBoard({
                             : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
                         }`}
                       >
-                        {state.selfKulamUsed
+                        {state.selfKulamUsesLeft <= 0
                           ? "Rest Tonight (Skip)"
                           : "Save Curse (Skip Night)"}
                       </button>
@@ -1199,25 +1124,18 @@ export function GameBoard({
                                       "Teammate"
                                   )
                               : [];
-                            const isSigbinSabotaged =
-                              selfIsMonster &&
-                              state.sigbinSabotage?.targetId === p.id;
                             const blockedRepeat =
                               state.selfRole === "albularyo" &&
                               state.selfLastProtectedId === p.id;
                             const witchOut =
                               state.selfRole === "mangkukulam" &&
-                              state.selfKulamUsed;
+                              state.selfKulamUsesLeft <= 0;
                             const babaylanOut =
                               state.selfRole === "babaylan" &&
                               (state.selfBabaylanPurifiedSomeone ||
                                 state.selfBabaylanAttemptsLeft <= 0);
                             const hangoverBlocked =
-                              state.monstersHungover &&
-                              (state.selfRole === "manananggal" ||
-                                state.selfRole === "tiktik" ||
-                                (state.selfRole === "sigbin" &&
-                                  sigbinMode === "kill"));
+                              state.monstersHungover && selfIsMonster;
 
                             return (
                               <button
@@ -1248,11 +1166,6 @@ export function GameBoard({
                                 {teammateHuntVoters.length > 0 && (
                                   <span className="mt-1 text-[10px] font-semibold text-rose-300">
                                     Hunt vote: {teammateHuntVoters.join(", ")}
-                                  </span>
-                                )}
-                                {isSigbinSabotaged && (
-                                  <span className="mt-1 text-[10px] font-semibold text-amber-300">
-                                    Sabotaged by {state.sigbinSabotage?.sigbinName}
                                   </span>
                                 )}
                                 {blockedRepeat && (

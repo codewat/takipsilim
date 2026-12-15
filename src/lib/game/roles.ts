@@ -11,7 +11,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Lead nocturnal hunter. Leaves their lower half behind the sari-sari store to swoop down on a villager each night.",
     nightActionDesc:
-      "Choose a villager to hunt tonight alongside your fellow Kampon ng Dilim. You can see your teammates' hunt votes and who the Sigbin is sabotaging!",
+      "Choose 1 player to hunt tonight alongside your fellow Kampon ng Dilim. You know your fellow monsters, but you do NOT know who the Mangkukulam is!",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers before they banish all Kampon ng Dilim.",
     comedyFlavor:
@@ -29,7 +29,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Cunning nocturnal Enkanto that hunts alongside the Manananggal—and the monstrous form villagers turn into when cursed by the Mangkukulam!",
     nightActionDesc:
-      "Coordinate with your fellow Kampon ng Dilim to vote on tonight's victim! Watch out for the Babaylan's purification ritual.",
+      "Coordinate with your fellow Kampon ng Dilim to vote on tonight's victim! You do NOT know who the Mangkukulam is—watch out for the Babaylan's purification ritual.",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside your fellow monsters.",
     comedyFlavor:
@@ -40,20 +40,20 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   sigbin: {
     id: "sigbin",
     name: "Sigbin",
-    title: "The Backward Saboteur",
+    title: "The Backward Stalker",
     faction: "monsters",
     factionLabel: "Kampon ng Dilim",
     image: "/cards/sigbin.jpg",
     shortDesc:
-      "Chaotic kangaroo-goat cryptid that walks backward and scrambles one villager's night power.",
+      "Eerie backward-walking nocturnal cryptid that prowls the barrio alongside Kampon ng Dilim.",
     nightActionDesc:
-      "Each night, choose between Sabotage (block 1 villager's night power—your fellow monsters will see who you sabotaged!) OR Hunt (join the midnight kill vote).",
+      "Vote on tonight's victim alongside your fellow Kampon ng Dilim. You know your fellow monsters, but you do NOT know who the Mangkukulam is!",
     winCondition:
       "Outnumber or equal the remaining non-monster villagers alongside Kampon ng Dilim.",
     comedyFlavor:
-      "Half kangaroo, half goat, 100% menace. Eats charcoal and ruins the Albularyo's garlic ritual.",
+      "Half kangaroo, half goat, 100% midnight menace prowling behind the barangay hall.",
     hasNightAction: true,
-    nightActionLabel: "Sabotage or Hunt",
+    nightActionLabel: "Vote Victim",
   },
   babaylan: {
     id: "babaylan",
@@ -65,7 +65,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     shortDesc:
       "Mystical barrio spirit medium whose sacred Tawas purification can cleanse an Enkanto back into an ordinary human villager!",
     nightActionDesc:
-      "Target 1 living player to purify (up to 2 attempts, 1 cleanse max). If they are an Enkanto (Manananggal, Tiktik, or Sigbin), they are purified into a human Lasinggero villager!",
+      "Target 1 living player to purify (up to 2 attempts, 1 cleanse max). If they are a Kampon ng Dilim monster, they are purified back into a human Lasinggero villager!",
     winCondition:
       "Eliminate or purify all Kampon ng Dilim monsters hiding in the barrio.",
     comedyFlavor:
@@ -146,19 +146,20 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
   tikbalang: {
     id: "tikbalang",
     name: "Tikbalang",
-    title: "The Balete Trickster",
-    faction: "neutral",
-    factionLabel: "Mga Ligaw (Neutral)",
+    title: "The Balete Stalker",
+    faction: "monsters",
+    factionLabel: "Kampon ng Dilim",
     image: "/cards/tikbalang.jpg",
     shortDesc:
-      "Mischievous horse-headed spirit who lives for pure chaos and leading the entire village in circles.",
+      "Towering horse-headed creature of the balete tree that hunts the barrio every night with Kampon ng Dilim.",
     nightActionDesc:
-      "No night action—just act deliciously suspicious during Day Discussion so the barrio banishes YOU!",
+      "Vote on tonight's victim alongside your fellow Kampon ng Dilim. You know your fellow monsters, but you do NOT know who the Mangkukulam is!",
     winCondition:
-      "Get voted out during a Day Trial! If the barrio banishes you, you win immediately on the spot.",
+      "Outnumber or equal the remaining non-monster villagers alongside Kampon ng Dilim.",
     comedyFlavor:
-      "If anyone gets lost in the discussion, tell them to turn their shirt inside out.",
-    hasNightAction: false,
+      "If anyone gets lost on the way home at midnight, tell them to turn their shirt inside out—not that it'll save them.",
+    hasNightAction: true,
+    nightActionLabel: "Vote Victim",
   },
   mangkukulam: {
     id: "mangkukulam",
@@ -168,15 +169,15 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     factionLabel: "Mga Ligaw (Dark Ally)",
     image: "/cards/mangkukulam.jpg",
     shortDesc:
-      "Enigmatic dark barrio witch who can cast a forbidden Kulam curse to transform a living villager into an Enkanto!",
+      "Secretive dark barrio witch who casts forbidden Kulam curses to convert living villagers into Kampon ng Dilim! Monsters do NOT know who you are.",
     nightActionDesc:
-      "Once per game, cast Kulam on 1 living player to turn them into an Enkanto (Tiktik) who joins Kampon ng Dilim! Careful: if you target someone who is already Kampon ng Dilim, it has no effect and your curse is wasted.",
+      "Convert a living villager into a Kampon ng Dilim monster (1 night in Classic, up to 2 nights in Kulam Outbreak!). Careful: targeting an existing monster wastes your curse, and monsters don't know who you are!",
     winCondition:
-      "Help Kampon ng Dilim take over the barrio—you win alongside the Enkanto!",
+      "Help Kampon ng Dilim take over the barrio—you win alongside the monsters!",
     comedyFlavor:
       "Neighbors are always extra polite to you, just in case they wake up with bat wings tomorrow.",
     hasNightAction: true,
-    nightActionLabel: "Turn into Enkanto",
+    nightActionLabel: "Convert to Kampon ng Dilim",
   },
 };
 
@@ -184,17 +185,43 @@ export const ROLE_ORDER: RoleId[] = [
   "manananggal",
   "tiktik",
   "sigbin",
+  "tikbalang",
   "babaylan",
   "albularyo",
   "marites",
   "tanod",
   "lasinggero",
-  "tikbalang",
   "mangkukulam",
 ];
 
-export function buildRoleDeck(playerCount: number): RoleId[] {
+export const MONSTER_ROLES: RoleId[] = [
+  "manananggal",
+  "tiktik",
+  "sigbin",
+  "tikbalang",
+];
+
+export function buildRoleDeck(
+  playerCount: number,
+  gameMode: "classic" | "kulam_outbreak" = "classic"
+): RoleId[] {
   const count = Math.max(5, Math.min(12, playerCount));
+
+  if (gameMode === "kulam_outbreak") {
+    const outbreakBase: RoleId[] = [
+      "mangkukulam",
+      "babaylan",
+      "albularyo",
+      "marites",
+      "lasinggero",
+    ];
+    if (count >= 6) outbreakBase.push("tanod");
+    while (outbreakBase.length < count) {
+      outbreakBase.push("lasinggero");
+    }
+    return outbreakBase.slice(0, count);
+  }
+
   switch (count) {
     case 5:
       return ["manananggal", "babaylan", "albularyo", "marites", "lasinggero"];
@@ -208,7 +235,7 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "albularyo",
         "marites",
         "tanod",
-        "tikbalang",
+        "lasinggero",
       ];
     case 8:
       return [
@@ -218,8 +245,8 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "albularyo",
         "marites",
         "tanod",
-        "tikbalang",
         "lasinggero",
+        "mangkukulam",
       ];
     case 9:
       return [
@@ -230,7 +257,7 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "albularyo",
         "marites",
         "tanod",
-        "tikbalang",
+        "lasinggero",
         "mangkukulam",
       ];
     case 10:
@@ -242,9 +269,9 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "albularyo",
         "marites",
         "tanod",
-        "tikbalang",
-        "mangkukulam",
         "lasinggero",
+        "lasinggero",
+        "mangkukulam",
       ];
     case 11:
       return [
@@ -255,31 +282,36 @@ export function buildRoleDeck(playerCount: number): RoleId[] {
         "albularyo",
         "marites",
         "tanod",
-        "tikbalang",
+        "lasinggero",
+        "lasinggero",
+        "lasinggero",
         "mangkukulam",
-        "lasinggero",
-        "lasinggero",
       ];
     default:
       return [
         "manananggal",
         "tiktik",
         "sigbin",
-        "manananggal",
+        "tikbalang",
         "babaylan",
         "albularyo",
         "marites",
         "tanod",
-        "tikbalang",
+        "lasinggero",
+        "lasinggero",
+        "lasinggero",
         "mangkukulam",
-        "lasinggero",
-        "lasinggero",
       ];
   }
 }
 
 export function isMonsterRole(role: RoleId | null): boolean {
-  return role === "manananggal" || role === "tiktik" || role === "sigbin";
+  return (
+    role === "manananggal" ||
+    role === "tiktik" ||
+    role === "sigbin" ||
+    role === "tikbalang"
+  );
 }
 
 export const AFTERLIFE_FORMS = {

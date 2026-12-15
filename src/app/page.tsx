@@ -158,12 +158,12 @@ export default function HomePage() {
           </h1>
 
           <p className="mx-auto mt-2.5 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
-            Outsmart the <strong className="text-rose-300">Manananggal</strong>,
-            purify Enkanto as the{" "}
+            Outsmart the <strong className="text-rose-300">Kampon ng Dilim</strong>,
+            purify monsters as the{" "}
             <strong className="text-emerald-300">Babaylan</strong>, peek secret
-            cards as <strong className="text-lantern-300">Marites</strong>, and
-            never vote out the{" "}
-            <strong className="text-purple-300">Tikbalang</strong>!
+            cards as <strong className="text-lantern-300">Marites</strong>, and stop
+            the <strong className="text-purple-300">Mangkukulam</strong>&apos;s dark
+            outbreak!
           </p>
         </div>
 

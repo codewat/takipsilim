@@ -87,8 +87,8 @@ export function LobbyView({
     () =>
       state.settings.customDeck !== null
         ? state.settings.customDeck
-        : buildRoleDeck(targetSlotCount),
-    [state.settings.customDeck, targetSlotCount]
+        : buildRoleDeck(targetSlotCount, state.settings.gameMode),
+    [state.settings.customDeck, targetSlotCount, state.settings.gameMode]
   );
 
   const roleCounts = useMemo(() => {
@@ -114,6 +114,7 @@ export function LobbyView({
     if (!isCustomDeck) return { valid: true, reason: null as string | null };
     const deck = state.settings.customDeck ?? [];
     const monsterCount = deck.filter((r) => isMonsterRole(r)).length;
+    const witchCount = deck.filter((r) => r === "mangkukulam").length;
     const nonMonsterCount = deck.length - monsterCount;
 
     if (deck.length !== state.players.length) {
@@ -122,10 +123,25 @@ export function LobbyView({
         reason: `Selected ${deck.length} card${deck.length === 1 ? "" : "s"}, need ${state.players.length} to match players.`,
       };
     }
+    if (state.settings.gameMode === "kulam_outbreak") {
+      if (witchCount < 1) {
+        return {
+          valid: false,
+          reason: "Kulam Outbreak requires at least 1 Mangkukulam.",
+        };
+      }
+      if (monsterCount + witchCount >= deck.length - (monsterCount + witchCount)) {
+        return {
+          valid: false,
+          reason: "Keep more Taumbayan villagers than Monsters + Mangkukulam.",
+        };
+      }
+      return { valid: true, reason: null as string | null };
+    }
     if (monsterCount < 1) {
       return {
         valid: false,
-        reason: "Include at least 1 Monster (Manananggal, Tiktik, or Sigbin).",
+        reason: "Include at least 1 Monster (Manananggal, Tiktik, Sigbin, or Tikbalang).",
       };
     }
     if (monsterCount >= nonMonsterCount) {
@@ -135,10 +151,17 @@ export function LobbyView({
       };
     }
     return { valid: true, reason: null as string | null };
-  }, [isCustomDeck, state.settings.customDeck, state.players.length]);
+  }, [
+    isCustomDeck,
+    state.settings.customDeck,
+    state.settings.gameMode,
+    state.players.length,
+  ]);
 
   const handleEnableCustomDeck = () => {
-    onUpdateSettings({ customDeck: buildRoleDeck(targetSlotCount) });
+    onUpdateSettings({
+      customDeck: buildRoleDeck(targetSlotCount, state.settings.gameMode),
+    });
   };
 
   const handleUseAutoDeck = () => {
@@ -146,7 +169,10 @@ export function LobbyView({
   };
 
   const handleAdjustRole = (roleId: RoleId, delta: 1 | -1) => {
-    const current = [...(state.settings.customDeck ?? buildRoleDeck(targetSlotCount))];
+    const current = [
+      ...(state.settings.customDeck ??
+        buildRoleDeck(targetSlotCount, state.settings.gameMode)),
+    ];
     if (delta === 1) {
       const existing = current.filter((r) => r === roleId).length;
       if (existing >= getMaxCopies(roleId) || current.length >= 12) return;
@@ -414,6 +440,61 @@ export function LobbyView({
                   </button>
                 </div>
               )}
+            </div>
+
+            {/* Game Mode Selector (Classic vs. Kulam Outbreak) */}
+            <div className="mb-4 rounded-xl border border-white/10 bg-twilight-950/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-lantern-400">
+                    Game Mode
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    {state.settings.gameMode === "kulam_outbreak"
+                      ? "All Villagers + 1 Mangkukulam who converts up to 2 nights into Kampon ng Dilim!"
+                      : "Classic balanced Kampon ng Dilim vs. Barrio from Night 1."}
+                  </p>
+                </div>
+
+                {isHost ? (
+                  <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-twilight-900 p-1">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ gameMode: "classic" })}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                        state.settings.gameMode === "classic"
+                          ? "bg-lantern-400 text-twilight-950"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      Classic
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ gameMode: "kulam_outbreak" })}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                        state.settings.gameMode === "kulam_outbreak"
+                          ? "bg-purple-500 text-white"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      Kulam Outbreak
+                    </button>
+                  </div>
+                ) : (
+                  <span
+                    className={`rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${
+                      state.settings.gameMode === "kulam_outbreak"
+                        ? "border-purple-400/50 bg-purple-500/20 text-purple-200"
+                        : "border-lantern-400/40 bg-lantern-400/15 text-lantern-200"
+                    }`}
+                  >
+                    {state.settings.gameMode === "kulam_outbreak"
+                      ? "Kulam Outbreak"
+                      : "Classic Mode"}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Quick Party Mode Toggles (Host) or Active Mode Badges (Guests) */}
@@ -743,7 +824,10 @@ export function LobbyView({
                       type="button"
                       onClick={() =>
                         onUpdateSettings({
-                          customDeck: buildRoleDeck(targetSlotCount),
+                          customDeck: buildRoleDeck(
+                            targetSlotCount,
+                            state.settings.gameMode
+                          ),
                         })
                       }
                       className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/10"

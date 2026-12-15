@@ -103,9 +103,9 @@ export function RoleEncyclopediaModal({
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
                 Vote to banish 1 suspect! <strong>Barrio</strong> wins by banishing or
-                purifying all monsters. <strong>Kampon ng Dilim</strong> wins when
-                monsters equal villagers. <strong>Tikbalang</strong> wins instantly if
-                voted out!
+                purifying all monsters (and stopping the Mangkukulam in Kulam Outbreak).{" "}
+                <strong>Kampon ng Dilim</strong> &amp; <strong>Mangkukulam</strong> win
+                when monsters equal or outnumber villagers!
               </p>
             </div>
           </div>
@@ -120,6 +120,13 @@ export function RoleEncyclopediaModal({
               </div>
               <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
                 <li>
+                  &bull; <strong>Kulam Outbreak Mode:</strong> Start with all villagers
+                  and <strong>1 Mangkukulam</strong> who can convert villagers into
+                  Kampon ng Dilim for up to <strong>2 nights</strong>! Monsters hunt
+                  nightly and know each other—but do <strong>not</strong> know who the
+                  Mangkukulam is.
+                </li>
+                <li>
                   &bull; <strong>Afterlife Spirits:</strong> Eliminated players can
                   return once as a <strong>Guardian Angel</strong> (1-use shield) or{" "}
                   <strong>White Lady</strong> (1-use block).
@@ -128,10 +135,6 @@ export function RoleEncyclopediaModal({
                   &bull; <strong>Party Modes:</strong> Hosts can turn on{" "}
                   <strong>No Chat Mode</strong> and <strong>No Timer (Host Control)</strong>{" "}
                   for live group play!
-                </li>
-                <li>
-                  &bull; <strong>Tip:</strong> Tap any character card on the homepage
-                  to inspect its exact ability.
                 </li>
               </ul>
             </div>

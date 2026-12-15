@@ -21,6 +21,7 @@ import {
 import {
   buildRoleDeck,
   isMonsterRole,
+  MONSTER_ROLES,
   ROLES,
 } from "./roles";
 import type {
@@ -39,6 +40,7 @@ import type {
 } from "./types";
 
 const DEFAULT_SETTINGS: RoomSettings = {
+  gameMode: "classic",
   maxPlayers: 12,
   nightDurationSec: 35,
   discussionDurationSec: 65,
@@ -252,25 +254,6 @@ export class GameManager {
         ? { ...room.monsterKillVotes }
         : {};
 
-    let sigbinSabotage: ClientGameState["sigbinSabotage"] = null;
-    if (canSeePackIntel && room.phase === "night") {
-      const activeSigbin = room.players.find((p) => p.alive && p.role === "sigbin");
-      if (activeSigbin) {
-        const sigAct = room.nightActions.get(activeSigbin.id);
-        if (sigAct?.actionType === "block" && sigAct.targetId) {
-          const sabTarget = room.players.find((p) => p.id === sigAct.targetId);
-          if (sabTarget) {
-            sigbinSabotage = {
-              sigbinId: activeSigbin.id,
-              sigbinName: activeSigbin.name,
-              targetId: sabTarget.id,
-              targetName: sabTarget.name,
-            };
-          }
-        }
-      }
-    }
-
     const selfNightAction = room.nightActions.get(self.id);
     const aliveHumans = room.players.filter((p) => !p.isBot && p.alive);
 
@@ -307,7 +290,7 @@ export class GameManager {
       selfAfterlifeForm: self.afterlifeForm ?? null,
       selfAngelShieldUsed: Boolean(self.angelShieldUsed),
       selfLadyHauntUsed: Boolean(self.ladyHauntUsed),
-      selfKulamUsed: Boolean(self.kulamUsed),
+      selfKulamUsesLeft: self.kulamUsesLeft ?? 0,
       selfBabaylanAttemptsLeft: self.babaylanAttemptsLeft ?? 0,
       selfBabaylanPurifiedSomeone: Boolean(self.babaylanPurifiedSomeone),
       selfLastProtectedId: self.lastProtectedId ?? null,
@@ -325,7 +308,6 @@ export class GameManager {
       players,
       monsterTeammates,
       monsterKillVotes,
-      sigbinSabotage,
       monstersHungover:
         room.phase === "night" &&
         room.monstersHungoverNight === room.dayNumber &&
@@ -629,7 +611,15 @@ export class GameManager {
     const req = room.players.find((p) => p.id === requesterId);
     if (!req?.isHost || room.phase !== "lobby") return;
 
-    let nextCustomDeck = room.settings.customDeck;
+    const nextGameMode =
+      partial.gameMode === "kulam_outbreak" || partial.gameMode === "classic"
+        ? partial.gameMode
+        : room.settings.gameMode;
+    const modeChanged = nextGameMode !== room.settings.gameMode;
+
+    let nextCustomDeck = modeChanged && !("customDeck" in partial)
+      ? null
+      : room.settings.customDeck;
     if ("customDeck" in partial) {
       if (partial.customDeck === null) {
         nextCustomDeck = null;
@@ -667,6 +657,7 @@ export class GameManager {
     room.settings = {
       ...room.settings,
       ...partial,
+      gameMode: nextGameMode,
       modMode: nextModMode,
       hostForcedRole: nextModMode ? nextForcedRole : null,
       modPeekAllRoles: nextModMode
@@ -714,19 +705,38 @@ export class GameManager {
         };
       }
       const monsterCount = deck.filter((r) => isMonsterRole(r)).length;
+      const witchCount = deck.filter((r) => r === "mangkukulam").length;
       const nonMonsterCount = deck.length - monsterCount;
-      if (monsterCount < 1) {
-        return {
-          ok: false,
-          error:
-            "Custom Role Deck needs at least 1 Monster (Manananggal, Tiktik, or Sigbin)!",
-        };
-      }
-      if (monsterCount >= nonMonsterCount) {
-        return {
-          ok: false,
-          error: "Too many Monsters! Monsters must be fewer than the Barrio + Neutral players.",
-        };
+      if (room.settings.gameMode === "kulam_outbreak") {
+        if (witchCount < 1) {
+          return {
+            ok: false,
+            error:
+              "Kulam Outbreak Mode needs at least 1 Mangkukulam to start the outbreak!",
+          };
+        }
+        if (monsterCount + witchCount >= deck.length - (monsterCount + witchCount)) {
+          return {
+            ok: false,
+            error:
+              "Too many Dark roles! Keep more Taumbayan villagers than Monsters + Mangkukulam.",
+          };
+        }
+      } else {
+        if (monsterCount < 1) {
+          return {
+            ok: false,
+            error:
+              "Custom Role Deck needs at least 1 Monster (Manananggal, Tiktik, Sigbin, or Tikbalang)!",
+          };
+        }
+        if (monsterCount >= nonMonsterCount) {
+          return {
+            ok: false,
+            error:
+              "Too many Monsters! Monsters must be fewer than the Barrio + Neutral players.",
+          };
+        }
       }
     }
 
@@ -757,7 +767,7 @@ export class GameManager {
       p.role = null;
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
-      p.kulamUsed = false;
+      p.kulamUsesLeft = 0;
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
@@ -777,7 +787,7 @@ export class GameManager {
       room.settings.customDeck &&
       room.settings.customDeck.length === room.players.length
         ? [...room.settings.customDeck]
-        : buildRoleDeck(room.players.length);
+        : buildRoleDeck(room.players.length, room.settings.gameMode);
 
     // Mod / Test Mode: apply secret per-player assignments (and/or hostForcedRole)!
     const assignedRoles = new Map<string, RoleId>();
@@ -831,12 +841,14 @@ export class GameManager {
     room.botMemories.clear();
 
     let remCursor = 0;
+    const startingKulamUses =
+      room.settings.gameMode === "kulam_outbreak" ? 2 : 1;
     room.players.forEach((p) => {
       p.role = assignedRoles.get(p.id) ?? dealtToUnassigned[remCursor++] ?? "lasinggero";
       p.alive = true;
       p.readyForNext = p.isBot;
       p.lastProtectedId = null;
-      p.kulamUsed = false;
+      p.kulamUsesLeft = p.role === "mangkukulam" ? startingKulamUses : 0;
       p.babaylanAttemptsLeft = 2;
       p.babaylanPurifiedSomeone = false;
       p.afterlifeForm = null;
@@ -1127,17 +1139,17 @@ export class GameManager {
       return { ok: true };
     }
 
-    // Prevent monsters from hunting or sabotaging fellow Kampon ng Dilim teammates
+    // Prevent monsters from hunting fellow Kampon ng Dilim teammates
     if (
       isMonsterRole(player.role) &&
-      (payload.actionType === "kill" || payload.actionType === "block") &&
+      payload.actionType === "kill" &&
       payload.targetId
     ) {
       const targetPlayer = room.players.find((p) => p.id === payload.targetId);
       if (targetPlayer && isMonsterRole(targetPlayer.role)) {
         return {
           ok: false,
-          error: "You cannot target your fellow Kampon ng Dilim teammate!",
+          error: "You cannot hunt your fellow Kampon ng Dilim teammate!",
         };
       }
     }
@@ -1169,8 +1181,8 @@ export class GameManager {
     }
 
     if (player.role === "mangkukulam") {
-      if (payload.actionType === "convert" && player.kulamUsed) {
-        return { ok: false, error: "You already used your Enkanto Kulam curse!" };
+      if (payload.actionType === "convert" && (player.kulamUsesLeft ?? 0) <= 0) {
+        return { ok: false, error: "You have no Kulam conversions left!" };
       }
     }
 
@@ -1193,9 +1205,7 @@ export class GameManager {
 
     room.nightActions.set(player.id, payload);
     if (
-      (player.role === "manananggal" ||
-        player.role === "tiktik" ||
-        player.role === "sigbin") &&
+      isMonsterRole(player.role) &&
       payload.actionType === "kill" &&
       payload.targetId
     ) {
@@ -1288,38 +1298,6 @@ export class GameManager {
           message: `You terrified ${target.name} and jammed their night power!`,
           tone: "danger",
         });
-      }
-    }
-
-    // 1. Sigbin roleblock (also notifies fellow Kampon ng Dilim who was sabotaged!)
-    const sigbin = room.players.find((p) => p.alive && p.role === "sigbin");
-    if (sigbin && !blockedPlayerIds.has(sigbin.id)) {
-      const sigAction = room.nightActions.get(sigbin.id);
-      if (sigAction?.actionType === "block" && sigAction.targetId) {
-        const sabTarget = room.players.find((p) => p.id === sigAction.targetId);
-        blockedPlayerIds.add(sigAction.targetId);
-        this.addPrivateNote(room, sigAction.targetId, {
-          night: room.dayNumber,
-          title: "Sabotaged by a Sigbin!",
-          message:
-            "A bizarre backward-walking creature scrambled your ritual last night. Your night power failed!",
-          tone: "warning",
-        });
-        if (sabTarget) {
-          for (const m of room.players) {
-            if (m.alive && isMonsterRole(m.role)) {
-              this.addPrivateNote(room, m.id, {
-                night: room.dayNumber,
-                title: `Sigbin Sabotaged ${sabTarget.name}!`,
-                message:
-                  m.id === sigbin.id
-                    ? `You walked backward and sabotaged ${sabTarget.name}'s night power!`
-                    : `${sigbin.name} (Sigbin) used Sabotage on ${sabTarget.name} last night, blocking their night power!`,
-                tone: "info",
-              });
-            }
-          }
-        }
       }
     }
 
@@ -1451,26 +1429,48 @@ export class GameManager {
       }
     }
 
-    // 4. Mangkukulam: Turn a living villager into an Enkanto (Tiktik)!
+    // 4. Mangkukulam: Turn a living villager into a Kampon ng Dilim monster!
     const witch = room.players.find((p) => p.alive && p.role === "mangkukulam");
     if (witch && !blockedPlayerIds.has(witch.id)) {
       const act = room.nightActions.get(witch.id);
-      if (act?.actionType === "convert" && act.targetId && !witch.kulamUsed) {
+      if (
+        act?.actionType === "convert" &&
+        act.targetId &&
+        (witch.kulamUsesLeft ?? 0) > 0
+      ) {
         const target = room.players.find((p) => p.id === act.targetId && p.alive);
         if (target) {
+          witch.kulamUsesLeft = Math.max(0, (witch.kulamUsesLeft ?? 1) - 1);
           if (isMonsterRole(target.role)) {
-            witch.kulamUsed = true;
             this.addPrivateNote(room, witch.id, {
               night: room.dayNumber,
-              title: "Kulam Wasted — Already an Enkanto!",
-              message: `${target.name} already carries Kampon ng Dilim blood! Your curse had no effect and your one-time Kulam has been spent.`,
+              title: "Kulam Wasted — Already Kampon ng Dilim!",
+              message: `${target.name} is already a Kampon ng Dilim monster! Your curse had no effect (${witch.kulamUsesLeft} conversion${witch.kulamUsesLeft === 1 ? "" : "s"} left).`,
               tone: "warning",
             });
           } else {
-            target.role = "tiktik";
-            witch.kulamUsed = true;
+            // Pick a monster form not yet in play if possible (Manananggal / Tiktik / Sigbin / Tikbalang)
+            const activeMonsterRoles = new Set(
+              room.players
+                .filter((p) => p.alive && isMonsterRole(p.role))
+                .map((p) => p.role!)
+            );
+            const unusedMonsters = MONSTER_ROLES.filter(
+              (r) => !activeMonsterRoles.has(r)
+            );
+            const newMonsterRole: RoleId =
+              unusedMonsters.length > 0
+                ? pickRandom(unusedMonsters)
+                : pickRandom(MONSTER_ROLES);
+            const newMonsterName = ROLES[newMonsterRole].name;
+
+            target.role = newMonsterRole;
             if (target.isBot) {
               room.botMemories.set(target.id, createBotMemory());
+            }
+            if (witch.isBot) {
+              const wMem = room.botMemories.get(witch.id);
+              if (wMem) wMem.mangkukulamConvertedIds.add(target.id);
             }
             const otherMonsters = room.players.filter(
               (p) => p.alive && isMonsterRole(p.role) && p.id !== target.id
@@ -1481,16 +1481,16 @@ export class GameManager {
             this.addPrivateNote(room, witch.id, {
               night: room.dayNumber,
               title: `Kulam Complete: ${target.name} Turned!`,
-              message: `Dark magic surged! ${target.name} has been transformed into an Enkanto (Tiktik) and now hunts with Kampon ng Dilim!`,
+              message: `Dark magic surged! ${target.name} has been transformed into a ${newMonsterName} and now hunts for Kampon ng Dilim! (${witch.kulamUsesLeft} conversion${witch.kulamUsesLeft === 1 ? "" : "s"} left—remember, monsters don't know you're the Mangkukulam!)`,
               tone: "danger",
             });
             this.addPrivateNote(room, target.id, {
               night: room.dayNumber,
-              title: "CURSED INTO AN ENKANTO!",
+              title: "CURSED INTO KAMPON NG DILIM!",
               message:
                 otherMonsters.length > 0
-                  ? `The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! Your fellow Kampon ng Dilim packmates: ${packNames}.`
-                  : "The Mangkukulam's forbidden Kulam transformed you into a TIKTIK! You are now hunting for Kampon ng Dilim!",
+                  ? `A Mangkukulam's Kulam transformed you into a ${newMonsterName.toUpperCase()}! Your fellow monsters: ${packNames}. (You do NOT know who the Mangkukulam is!)`
+                  : `A Mangkukulam's Kulam transformed you into a ${newMonsterName.toUpperCase()}! Hunt 1 player each night—careful, you do NOT know who the Mangkukulam is!`,
               tone: "danger",
             });
             // Notify all OTHER living Monsters of their new packmate!
@@ -1498,7 +1498,7 @@ export class GameManager {
               this.addPrivateNote(room, m.id, {
                 night: room.dayNumber,
                 title: `New Pack Member: ${target.name} Joined!`,
-                message: `The Mangkukulam cursed ${target.name} into a TIKTIK! They are now on Kampon ng Dilim's side.`,
+                message: `A Mangkukulam cursed ${target.name} into a ${newMonsterName.toUpperCase()}! They now hunt alongside Kampon ng Dilim.`,
                 tone: "danger",
               });
             }
@@ -2112,22 +2112,6 @@ export class GameManager {
         : "";
     this.addSystemMessage(room, `${getBanishLine(banished.name)}${roleReveal}`);
 
-    // Instant Tikbalang Trickster victory!
-    if (banished.role === "tikbalang") {
-      room.winner = {
-        faction: "tikbalang",
-        title: `${banished.name} (Tikbalang) Fooled Everyone!`,
-        subtitle:
-          "HAHA! You banished the horse-headed trickster! Turn your shirts inside out—the Tikbalang steals the solo victory!",
-        winnerIds: [banished.id],
-      };
-      room.phase = "game_over";
-      room.phaseEndsAt = null;
-      this.addSystemMessage(room, room.winner.subtitle);
-      this.broadcast(room);
-      return;
-    }
-
     // Barangay Tanod Last Stand!
     if (banished.role === "tanod") {
       room.pendingTanodId = banished.id;
@@ -2146,22 +2130,29 @@ export class GameManager {
   private checkAndApplyWinner(room: InternalRoom): boolean {
     const alive = room.players.filter((p) => p.alive);
     const aliveMonsters = alive.filter((p) => isMonsterRole(p.role));
+    const aliveWitchesWithKulam = alive.filter(
+      (p) => p.role === "mangkukulam" && (p.kulamUsesLeft ?? 0) > 0
+    );
+    const aliveBarrio = alive.filter(
+      (p) => !isMonsterRole(p.role) && p.role !== "mangkukulam"
+    );
     const aliveNonMonsters = alive.filter((p) => !isMonsterRole(p.role));
 
-    if (aliveMonsters.length === 0) {
+    const outbreakStillActive =
+      room.settings.gameMode === "kulam_outbreak" &&
+      aliveWitchesWithKulam.length > 0;
+
+    if (aliveMonsters.length === 0 && !outbreakStillActive) {
       const winnerIds = room.players
-        .filter(
-          (p) =>
-            !isMonsterRole(p.role) &&
-            p.role !== "tikbalang" &&
-            p.role !== "mangkukulam"
-        )
+        .filter((p) => !isMonsterRole(p.role) && p.role !== "mangkukulam")
         .map((p) => p.id);
       room.winner = {
         faction: "barrio",
         title: "Taumbayan (The Barrio) Wins!",
         subtitle:
-          "The sun rises safely over Barangay Takipsilim! Break out the hot pandesal—every Enkanto has been banished or purified!",
+          room.settings.gameMode === "kulam_outbreak"
+            ? "The Kulam outbreak has been stopped! Break out the hot pandesal—Barangay Takipsilim is safe!"
+            : "The sun rises safely over Barangay Takipsilim! Break out the hot pandesal—every Kampon ng Dilim has been banished or purified!",
         winnerIds,
       };
       room.phase = "game_over";
@@ -2172,7 +2163,10 @@ export class GameManager {
       return true;
     }
 
-    if (aliveMonsters.length >= aliveNonMonsters.length) {
+    if (
+      aliveMonsters.length > 0 &&
+      (aliveMonsters.length >= aliveNonMonsters.length || aliveBarrio.length === 0)
+    ) {
       const winnerIds = room.players
         .filter((p) => isMonsterRole(p.role) || p.role === "mangkukulam")
         .map((p) => p.id);
@@ -2180,7 +2174,7 @@ export class GameManager {
         faction: "monsters",
         title: "Kampon ng Dilim Wins!",
         subtitle:
-          "Darkness swallows Barangay Takipsilim! The Manananggal and friends now run the sari-sari store after midnight.",
+          "Darkness swallows Barangay Takipsilim! The monsters and Mangkukulam now run the barrio after midnight.",
         winnerIds,
       };
       room.phase = "game_over";

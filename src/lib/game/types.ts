@@ -12,6 +12,8 @@ export type RoleId =
 
 export type Faction = "monsters" | "barrio" | "neutral";
 
+export type GameMode = "classic" | "kulam_outbreak";
+
 export type AfterlifeForm = "guardian_angel" | "white_lady";
 
 export type GamePhase =
@@ -40,6 +42,7 @@ export interface RoleDefinition {
 }
 
 export interface RoomSettings {
+  gameMode: GameMode;
   maxPlayers: number;
   nightDurationSec: number;
   discussionDurationSec: number;
@@ -69,7 +72,7 @@ export interface Player {
   avatarSeed: number;
   // Private per-game state
   lastProtectedId?: string | null;
-  kulamUsed?: boolean;
+  kulamUsesLeft?: number;
   babaylanAttemptsLeft?: number;
   babaylanPurifiedSomeone?: boolean;
   eliminatedOnDay?: number;
@@ -114,7 +117,6 @@ export interface PrivateNote {
 export interface NightActionPayload {
   actionType:
     | "kill"
-    | "block"
     | "protect"
     | "peek_player"
     | "purify"
@@ -126,7 +128,7 @@ export interface NightActionPayload {
 }
 
 export interface WinnerInfo {
-  faction: Faction | "tikbalang";
+  faction: Faction;
   title: string;
   subtitle: string;
   winnerIds: string[];
@@ -161,7 +163,7 @@ export interface ClientGameState {
   selfAfterlifeForm: AfterlifeForm | null;
   selfAngelShieldUsed: boolean;
   selfLadyHauntUsed: boolean;
-  selfKulamUsed: boolean;
+  selfKulamUsesLeft: number;
   selfBabaylanAttemptsLeft: number;
   selfBabaylanPurifiedSomeone: boolean;
   selfLastProtectedId: string | null;
@@ -177,14 +179,8 @@ export interface ClientGameState {
   voteSubmittedCount: number;
   voteExpectedCount: number;
   players: ClientPlayerView[];
-  monsterTeammates: string[]; // Fellow Kampon ng Dilim player IDs (visible ONLY to Monsters or Mod Peek)
+  monsterTeammates: string[]; // Fellow Kampon ng Dilim player IDs (visible ONLY to Monsters or Mod Peek — never includes Mangkukulam!)
   monsterKillVotes: Record<string, string>; // monsterId -> targetId (visible during Night to Monsters or Mod Peek)
-  sigbinSabotage: {
-    sigbinId: string;
-    sigbinName: string;
-    targetId: string;
-    targetName: string;
-  } | null; // Visible during Night to Monsters or Mod Peek when Sigbin uses Sabotage
   monstersHungover: boolean; // True on the night after Monsters killed a Lasinggero (blocks monster kills!)
   dayVotes: Record<string, string>; // voterId -> targetId | "SKIP"
   lastNightReport: NightReport | null;

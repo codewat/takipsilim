@@ -33,6 +33,7 @@ export interface BotMemory {
   }>;
   babaylanPurifiedTarget: string | null;
   albularyoSavedLastNight: string | null;
+  mangkukulamConvertedIds: Set<string>;
   spokenThisDay: number;
 }
 
@@ -44,6 +45,7 @@ export function createBotMemory(): BotMemory {
     maritesPeeks: [],
     babaylanPurifiedTarget: null,
     albularyoSavedLastNight: null,
+    mangkukulamConvertedIds: new Set<string>(),
     spokenThisDay: 0,
   };
 }
@@ -72,36 +74,19 @@ export function pickBotNightAction(
 
   switch (bot.role) {
     case "manananggal":
-    case "tiktik": {
+    case "tiktik":
+    case "sigbin":
+    case "tikbalang": {
       if (monstersHungover) {
         return { actionType: "skip", targetId: null };
       }
+      // Kampon ng Dilim know fellow monsters, but do NOT know who the Mangkukulam is!
       const nonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
       if (nonMonsters.length === 0) {
         return { actionType: "skip", targetId: null };
       }
       const target = pickRandom(nonMonsters);
       return { actionType: "kill", targetId: target.id };
-    }
-
-    case "sigbin": {
-      const nonMonsters = aliveOthers.filter((p) => !isMonsterRole(p.role));
-      if (nonMonsters.length === 0) {
-        return { actionType: "skip", targetId: null };
-      }
-      const target = pickRandom(nonMonsters);
-      if (monstersHungover) {
-        // Hungover Sigbin cannot Hunt (kill), only Sabotage (block)!
-        return { actionType: "block", targetId: target.id };
-      }
-      const aliveMonstersCount = players.filter(
-        (p) => p.alive && isMonsterRole(p.role)
-      ).length;
-      // If Sigbin is the last Enkanto left, always Hunt (kill); otherwise mix Sabotage & Hunt
-      if (aliveMonstersCount <= 1 || Math.random() < 0.3) {
-        return { actionType: "kill", targetId: target.id };
-      }
-      return { actionType: "block", targetId: target.id };
     }
 
     case "babaylan": {
@@ -147,10 +132,18 @@ export function pickBotNightAction(
     }
 
     case "mangkukulam": {
-      if (!bot.kulamUsed && aliveOthers.length > 0) {
-        // Convert someone on Night 1 or Night 2
-        if (dayNumber >= 2 || Math.random() < 0.65) {
-          const target = pickRandom(aliveOthers);
+      const usesLeft = bot.kulamUsesLeft ?? 0;
+      if (usesLeft > 0 && aliveOthers.length > 0) {
+        const candidates = aliveOthers.filter(
+          (p) => !mem.mangkukulamConvertedIds.has(p.id)
+        );
+        const pool = candidates.length > 0 ? candidates : aliveOthers;
+        const aliveMonstersCount = players.filter(
+          (p) => p.alive && isMonsterRole(p.role)
+        ).length;
+        // Always convert immediately if no monsters exist yet (Kulam Outbreak Night 1!)
+        if (aliveMonstersCount === 0 || dayNumber >= 2 || Math.random() < 0.75) {
+          const target = pickRandom(pool);
           return { actionType: "convert", targetId: target.id };
         }
       }
@@ -185,11 +178,6 @@ export function pickBotDayVote(
       (a, b) => (mem.suspicion[b.id] ?? 0) - (mem.suspicion[a.id] ?? 0)
     );
     return Math.random() < 0.7 ? sorted[0].id : pickRandom(aliveOthers).id;
-  }
-
-  // Tikbalang votes chaotically to look suspicious
-  if (bot.role === "tikbalang") {
-    return pickRandom(aliveOthers).id;
   }
 
   // Known monster takes top priority!
@@ -309,18 +297,7 @@ export function generateBotDayLine(
     return { text: pickRandom(drunkLines) };
   }
 
-  // 4. Tikbalang trying to get voted out hilariously!
-  if (bot.role === "tikbalang") {
-    const baitLines = [
-      `Why is everyone staring at my totally normal human knees?! I definitely wasn't lurking near the balete tree at midnight!`,
-      `Haha, if you vote me out I swear you'll regret it—wait no, I mean I'm 100% NOT a monster! Why would I know what a Manananggal eats?!`,
-      `Look, I'm just saying... maybe whoever has the loudest footsteps at 3 AM is innocent. Please stop looking at my shoes.`,
-      `Honestly, ${pickRandom(aliveOthers).name} is acting way too innocent. Almost as innocent as ME when I accidentally turned my shirt inside out!`,
-    ];
-    return { text: pickRandom(baitLines) };
-  }
-
-  // 5. Monster or Mangkukulam bluffing & framing a villager
+  // 4. Monster or Mangkukulam bluffing & framing a villager
   if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
     const candidates = isMonsterRole(bot.role)
       ? aliveOthers.filter((p) => !isMonsterRole(p.role))
@@ -401,11 +378,8 @@ export function generateBotReplyToMention(
 }
 
 export function pickBotAfterlifeForm(bot: Player): AfterlifeForm {
-  if (isMonsterRole(bot.role)) {
+  if (isMonsterRole(bot.role) || bot.role === "mangkukulam") {
     return "white_lady";
-  }
-  if (bot.role === "tikbalang") {
-    return Math.random() < 0.65 ? "white_lady" : "guardian_angel";
   }
   // Villagers usually become Guardian Angels, unless feeling extra vengeful after being banished!
   if (bot.eliminatedBy?.includes("Banished") && Math.random() < 0.25) {
