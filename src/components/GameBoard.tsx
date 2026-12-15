@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EVENT_INFO } from "@/lib/game/narration";
 import { AFTERLIFE_FORMS, isMonsterRole, ROLES } from "@/lib/game/roles";
 import type {
   AfterlifeForm,
@@ -423,20 +422,6 @@ export function GameBoard({
               </div>
             );
           })()}
-
-        {/* Special Barrio Event Banner */}
-        {state.currentEvent !== "calm" &&
-          (state.phase === "night" || state.phase === "dawn") && (
-            <div className="mb-4 flex items-center gap-3 rounded-xl border border-lantern-400/35 bg-lantern-500/10 px-4 py-2.5 text-xs text-lantern-200">
-              <Sparkles className="h-4 w-4 shrink-0 text-lantern-400" />
-              <div>
-                <strong className="uppercase tracking-wider text-lantern-300">
-                  {EVENT_INFO[state.currentEvent].name}:
-                </strong>{" "}
-                {EVENT_INFO[state.currentEvent].desc}
-              </div>
-            </div>
-          )}
 
         {/* ROLE REVEAL FULL FOCUS */}
         {state.phase === "role_reveal" && state.selfRole && (
@@ -1127,29 +1112,6 @@ export function GameBoard({
                     </div>
                   )}
 
-                  {/* Blood Moon Warning for Albularyo */}
-                  {state.selfRole === "albularyo" &&
-                    state.currentEvent === "blood_moon" && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/45 bg-rose-950/50 p-3.5 text-xs text-rose-200">
-                        <p>
-                          <strong>Pulang Buwan (Blood Moon)!</strong> Crimson
-                          moonlight weakened your garlic—you cannot protect anyone
-                          tonight.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNightAction({ actionType: "skip", targetId: null })
-                          }
-                          className="rounded-xl bg-rose-500/30 px-3.5 py-2 text-xs font-bold text-rose-100 hover:bg-rose-500/45"
-                        >
-                          {state.selfNightSubmitted
-                            ? "Resting Tonight ✓"
-                            : "Rest Tonight (Skip)"}
-                        </button>
-                      </div>
-                    )}
-
                   {selfRoleDef.hasNightAction ? (
                     <div className="mt-4">
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -1163,12 +1125,8 @@ export function GameBoard({
                           })
                           .map((p) => {
                             const selected = state.selfNightTargetId === p.id;
-                            const bloodMoonBlocked =
-                              state.selfRole === "albularyo" &&
-                              state.currentEvent === "blood_moon";
                             const blockedRepeat =
                               state.selfRole === "albularyo" &&
-                              state.currentEvent !== "full_moon" &&
                               state.selfLastProtectedId === p.id;
                             const witchOut =
                               state.selfRole === "mangkukulam" &&
@@ -1189,7 +1147,6 @@ export function GameBoard({
                                 key={p.id}
                                 type="button"
                                 disabled={
-                                  bloodMoonBlocked ||
                                   blockedRepeat ||
                                   witchOut ||
                                   babaylanOut ||

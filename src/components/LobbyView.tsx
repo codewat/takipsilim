@@ -537,17 +537,6 @@ export function LobbyView({
                   </p>
                 )}
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-slate-300">Special Barrio Events</span>
-                  <input
-                    type="checkbox"
-                    checked={state.settings.enableBarrioEvents}
-                    onChange={(e) =>
-                      onUpdateSettings({ enableBarrioEvents: e.target.checked })
-                    }
-                    className="h-4 w-4 accent-lantern-400"
-                  />
-                </label>
-                <label className="flex items-center justify-between gap-2">
                   <span className="text-slate-300">Reveal Role on Death</span>
                   <input
                     type="checkbox"

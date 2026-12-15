@@ -62,7 +62,6 @@ export function pickBotNightAction(
   players: Player[],
   mem: BotMemory,
   dayNumber: number,
-  canRepeatProtect: boolean,
   monstersHungover = false
 ): NightActionPayload {
   const aliveOthers = players.filter((p) => p.alive && p.id !== bot.id);
@@ -118,9 +117,7 @@ export function pickBotNightAction(
 
     case "albularyo": {
       const candidates = players.filter(
-        (p) =>
-          p.alive &&
-          (canRepeatProtect || p.id !== bot.lastProtectedId)
+        (p) => p.alive && p.id !== bot.lastProtectedId
       );
       if (candidates.length === 0) {
         return { actionType: "skip", targetId: null };

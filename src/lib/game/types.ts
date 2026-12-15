@@ -24,8 +24,6 @@ export type GamePhase =
   | "day_vote"
   | "game_over";
 
-export type NightEventType = "calm" | "brownout" | "blood_moon" | "full_moon";
-
 export interface RoleDefinition {
   id: RoleId;
   name: string;
@@ -46,7 +44,6 @@ export interface RoomSettings {
   nightDurationSec: number;
   discussionDurationSec: number;
   voteDurationSec: number;
-  enableBarrioEvents: boolean;
   revealRoleOnDeath: boolean;
   enableAfterlife: boolean;
   enableChat: boolean;
@@ -95,7 +92,6 @@ export interface ChatMessage {
 
 export interface NightReport {
   nightNumber: number;
-  event: NightEventType;
   headline: string;
   subtext: string;
   deaths: Array<{
@@ -184,7 +180,6 @@ export interface ClientGameState {
   aliveMonsterCount: number | null; // Visible ONLY to living Monsters (blind pack — count only, no names!)
   monstersHungover: boolean; // True on the night after Monsters killed a Lasinggero (blocks monster kills!)
   dayVotes: Record<string, string>; // voterId -> targetId | "SKIP"
-  currentEvent: NightEventType;
   lastNightReport: NightReport | null;
   pendingTanodId: string | null;
   publicMessages: ChatMessage[];

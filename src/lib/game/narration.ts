@@ -1,31 +1,3 @@
-import type { NightEventType } from "./types";
-
-export const EVENT_INFO: Record<
-  NightEventType,
-  { name: string; badge: string; desc: string }
-> = {
-  calm: {
-    name: "Twilight Vigil",
-    badge: "Normal Night",
-    desc: "Crickets chirp across Barangay Takipsilim. All abilities work normally.",
-  },
-  brownout: {
-    name: "Barrio Brownout",
-    badge: "Special Event",
-    desc: "Someone forgot to pay the electric bill! When Marites peeks at a player, she can only sense Monster vs Barrio—not their exact card.",
-  },
-  blood_moon: {
-    name: "Pulang Buwan (Blood Moon)",
-    badge: "Special Event",
-    desc: "An eerie crimson moon rises! The Albularyo's garlic shield is weakened and CANNOT protect anyone tonight!",
-  },
-  full_moon: {
-    name: "Liwanag ng Buwan (Full Moon)",
-    badge: "Special Event",
-    desc: "Bright silver moonlight bathes the nipa huts. The Albularyo can even protect the same villager twice in a row tonight!",
-  },
-};
-
 const MONSTER_KILL_HEADLINES = [
   (name: string) =>
     `${name} didn't make it to morning pandesal. Witnesses spotted a suspicious lower torso jogging behind the sari-sari store.`,

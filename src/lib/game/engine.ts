@@ -12,7 +12,6 @@ import {
   type BotMemory,
 } from "./bots";
 import {
-  EVENT_INFO,
   getBanishLine,
   getMonsterDeathHeadline,
   getPeacefulDawnHeadline,
@@ -31,7 +30,6 @@ import type {
   ClientPlayerView,
   GamePhase,
   NightActionPayload,
-  NightEventType,
   NightReport,
   Player,
   PrivateNote,
@@ -45,7 +43,6 @@ const DEFAULT_SETTINGS: RoomSettings = {
   nightDurationSec: 35,
   discussionDurationSec: 65,
   voteDurationSec: 30,
-  enableBarrioEvents: true,
   revealRoleOnDeath: true,
   enableAfterlife: true,
   enableChat: true,
@@ -70,7 +67,6 @@ interface InternalRoom {
   monsterKillVotes: Record<string, string>;
   dayVotes: Record<string, string>;
   readyToSkipIds: Set<string>;
-  currentEvent: NightEventType;
   lastNightReport: NightReport | null;
   pendingTanodId: string | null;
   afterTanodPhase: "day_discussion" | "night" | null;
@@ -309,7 +305,6 @@ export class GameManager {
         room.phase === "day_vote" || room.phase === "game_over"
           ? { ...room.dayVotes }
           : {},
-      currentEvent: room.currentEvent,
       lastNightReport: room.lastNightReport,
       pendingTanodId: room.pendingTanodId,
       publicMessages: room.publicMessages,
@@ -370,7 +365,6 @@ export class GameManager {
       monsterKillVotes: {},
       dayVotes: {},
       readyToSkipIds: new Set(),
-      currentEvent: "calm",
       lastNightReport: null,
       pendingTanodId: null,
       afterTanodPhase: null,
@@ -943,33 +937,17 @@ export class GameManager {
     room.dayVotes = {};
     room.readyToSkipIds.clear();
 
-    // Pick night event (always calm on Night 1)
-    if (room.dayNumber === 1 || !room.settings.enableBarrioEvents) {
-      room.currentEvent = "calm";
-    } else {
-      const roll = Math.random();
-      if (roll < 0.14) room.currentEvent = "brownout";
-      else if (roll < 0.28) room.currentEvent = "blood_moon";
-      else if (roll < 0.4) room.currentEvent = "full_moon";
-      else room.currentEvent = "calm";
-    }
-
     const durationMs = room.settings.nightDurationSec * 1000;
     room.phaseEndsAt = room.settings.noTimerHostControl
       ? null
       : Date.now() + durationMs;
 
-    const eventBanner =
-      room.currentEvent !== "calm"
-        ? ` — ${EVENT_INFO[room.currentEvent].name}! ${EVENT_INFO[room.currentEvent].desc}`
-        : "";
     this.addSystemMessage(
       room,
-      `Night ${room.dayNumber} begins. Lock your nipa huts!${eventBanner}`
+      `Night ${room.dayNumber} begins. Lock your nipa huts!`
     );
 
     // Schedule AI bot night actions (living bots + afterlife spirit bots!)
-    const canRepeatProtect = room.currentEvent === "full_moon";
     const isHangoverNight = room.monstersHungoverNight === room.dayNumber;
     const aliveBots = room.players.filter((p) => p.isBot && p.alive);
     aliveBots.forEach((bot, idx) => {
@@ -984,7 +962,6 @@ export class GameManager {
             room.players,
             mem,
             room.dayNumber,
-            canRepeatProtect,
             isHangoverNight
           );
           room.nightActions.set(bot.id, action);
@@ -1134,24 +1111,10 @@ export class GameManager {
       };
     }
 
-    // Blood Moon weakens Albularyo garlic shield!
+    // Validate Albularyo repeat protect rule
     if (
       player.role === "albularyo" &&
       payload.actionType === "protect" &&
-      room.currentEvent === "blood_moon"
-    ) {
-      return {
-        ok: false,
-        error:
-          "Pulang Buwan (Blood Moon)! Your garlic shield is weakened and cannot protect anyone tonight!",
-      };
-    }
-
-    // Validate Albularyo repeat protect rule (unless Full Moon)
-    if (
-      player.role === "albularyo" &&
-      payload.actionType === "protect" &&
-      room.currentEvent !== "full_moon" &&
       payload.targetId &&
       payload.targetId === player.lastProtectedId
     ) {
@@ -1304,13 +1267,9 @@ export class GameManager {
     let albularyoActor: Player | null = null;
     let albularyoTargetId: string | null = null;
 
-    // 2. Albularyo protection (disabled during Blood Moon!)
+    // 2. Albularyo protection
     const albularyo = room.players.find((p) => p.alive && p.role === "albularyo");
-    if (
-      albularyo &&
-      !blockedPlayerIds.has(albularyo.id) &&
-      room.currentEvent !== "blood_moon"
-    ) {
+    if (albularyo && !blockedPlayerIds.has(albularyo.id)) {
       const act = room.nightActions.get(albularyo.id);
       if (act?.actionType === "protect" && act.targetId) {
         protectedByGarlic.add(act.targetId);
@@ -1569,44 +1528,31 @@ export class GameManager {
       if (act?.actionType === "peek_player" && act.targetId) {
         const target = room.players.find((p) => p.id === act.targetId);
         if (target && target.role) {
-          if (room.currentEvent === "brownout") {
-            const isEvil =
-              isMonsterRole(target.role) || target.role === "mangkukulam";
-            this.addPrivateNote(room, marites.id, {
-              night: room.dayNumber,
-              title: `Seer Peek (Brownout): ${target.name}`,
-              message: isEvil
-                ? `Too dark to read the exact card during the Brownout, but ${target.name} definitely has a MONSTER / DARK aura!`
-                : `Too dark to read the exact card during the Brownout, but ${target.name} seems to be on the BARRIO side!`,
-              tone: isEvil ? "danger" : "success",
-            });
-          } else {
-            const roleDef = ROLES[target.role];
-            const isEvil =
-              isMonsterRole(target.role) || target.role === "mangkukulam";
-            this.addPrivateNote(room, marites.id, {
-              night: room.dayNumber,
-              title: `Seer Peek: ${target.name}`,
-              message: `BINGO! You peeked through your binoculars and saw ${target.name}'s exact card: ${roleDef.name.toUpperCase()} (${roleDef.factionLabel})!`,
-              tone: isEvil ? "danger" : "success",
-            });
+          const roleDef = ROLES[target.role];
+          const isEvil =
+            isMonsterRole(target.role) || target.role === "mangkukulam";
+          this.addPrivateNote(room, marites.id, {
+            night: room.dayNumber,
+            title: `Seer Peek: ${target.name}`,
+            message: `BINGO! You peeked through your binoculars and saw ${target.name}'s exact card: ${roleDef.name.toUpperCase()} (${roleDef.factionLabel})!`,
+            tone: isEvil ? "danger" : "success",
+          });
 
-            if (marites.isBot) {
-              const mem = room.botMemories.get(marites.id);
-              if (mem) {
-                mem.maritesPeeks.push({
-                  night: room.dayNumber,
-                  targetId: target.id,
-                  targetName: target.name,
-                  role: target.role,
-                });
-                if (isEvil) {
-                  mem.knownMonsters.add(target.id);
-                  adjustSuspicion(mem, target.id, 85);
-                } else {
-                  mem.knownBarrio.add(target.id);
-                  adjustSuspicion(mem, target.id, -55);
-                }
+          if (marites.isBot) {
+            const mem = room.botMemories.get(marites.id);
+            if (mem) {
+              mem.maritesPeeks.push({
+                night: room.dayNumber,
+                targetId: target.id,
+                targetName: target.name,
+                role: target.role,
+              });
+              if (isEvil) {
+                mem.knownMonsters.add(target.id);
+                adjustSuspicion(mem, target.id, 85);
+              } else {
+                mem.knownBarrio.add(target.id);
+                adjustSuspicion(mem, target.id, -55);
               }
             }
           }
@@ -1648,7 +1594,6 @@ export class GameManager {
 
     room.lastNightReport = {
       nightNumber: room.dayNumber,
-      event: room.currentEvent,
       headline,
       subtext,
       deaths,
