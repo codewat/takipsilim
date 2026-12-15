@@ -15,9 +15,6 @@ import { RoleEncyclopediaModal } from "@/components/RoleEncyclopediaModal";
 import {
   ArrowRight,
   BookOpen,
-  Bot,
-  Eye,
-  FlaskConical,
   Moon,
   QrCode,
   Sparkles,
@@ -37,12 +34,7 @@ export default function HomePage() {
   const router = useRouter();
   const [playerName, setPlayerName] = useState("");
   const [roomCode, setRoomCode] = useState("");
-  const [soloPlayerCount, setSoloPlayerCount] = useState(7);
-  const [showSoloAdvanced, setShowSoloAdvanced] = useState(false);
-  const [soloModMode, setSoloModMode] = useState(false);
-  const [soloForcedRole, setSoloForcedRole] = useState<RoleId | "">("");
-  const [soloModPeek, setSoloModPeek] = useState(false);
-  const [busyMode, setBusyMode] = useState<"solo" | "host" | "join" | null>(null);
+  const [busyMode, setBusyMode] = useState<"host" | "join" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -81,48 +73,6 @@ export default function HomePage() {
     savePlayerName(trimmed);
     setError(null);
     return trimmed;
-  };
-
-  const handleSoloPlay = () => {
-    const name = ensureName();
-    if (!name) return;
-    setBusyMode("solo");
-    const socket = getSocket();
-    const playerId = getOrCreatePlayerId();
-
-    let settled = false;
-    const timeout = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      setBusyMode(null);
-      setError(
-        "Server took too long to respond (if hosted on Render free tier, wait 20–30s while it wakes up and tap again!)."
-      );
-    }, 15000);
-
-    socket.emit(
-      "room:create",
-      {
-        playerName: name,
-        playerId,
-        autoBotCount: soloPlayerCount - 1,
-        autoStart: true,
-        modMode: soloModMode,
-        hostForcedRole: soloModMode && soloForcedRole ? soloForcedRole : null,
-        modPeekAllRoles: soloModMode ? soloModPeek : false,
-      },
-      (res: { ok: boolean; roomCode?: string; error?: string }) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        if (res.ok && res.roomCode) {
-          router.push(`/room/${res.roomCode}`);
-        } else {
-          setBusyMode(null);
-          setError(res.error ?? "Failed to start solo match.");
-        }
-      }
-    );
   };
 
   const handleCreateRoom = () => {
@@ -255,7 +205,7 @@ export default function HomePage() {
         </div>
 
         {/* Nickname + Play Mode Cards */}
-        <div className="mx-auto mt-5 max-w-4xl space-y-4 sm:mt-7">
+        <div className="mx-auto mt-5 max-w-3xl space-y-4 sm:mt-7">
           {/* Nickname Bar */}
           <div className="rounded-2xl border border-lantern-400/30 bg-twilight-900/85 p-4 backdrop-blur-md sm:p-5">
             <label
@@ -298,151 +248,26 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* 3 Play Modes */}
-          <div className="grid gap-4 md:grid-cols-3">
-            {/* Mode 1: Solo vs AI */}
-            <div className="flex flex-col justify-between rounded-2xl border border-mystic-400/35 bg-twilight-900/85 p-5 backdrop-blur-md">
-              <div>
-                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-mystic-500/20 text-mystic-400">
-                  <Bot className="h-5 w-5" />
-                </div>
-                <h2 className="mt-3 font-display text-lg font-bold text-white">
-                  Solo vs AI Bots
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                  Jump straight into a match with witty Filipino AI bots who deduce
-                  clues, bluff, and argue in chat!
-                </p>
-
-                <div className="mt-4">
-                  <div className="flex items-center justify-between text-xs text-slate-300">
-                    <span>Total Players:</span>
-                    <span className="font-bold text-lantern-300">
-                      {soloPlayerCount} ({soloPlayerCount - 1} AI Bots)
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={12}
-                    value={soloPlayerCount}
-                    onChange={(e) => setSoloPlayerCount(Number(e.target.value))}
-                    className="mt-1.5 w-full accent-mystic-400"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-500">
-                    <span>5 (Quick)</span>
-                    <span>7 (Classic)</span>
-                    <span>9+ (All Roles)</span>
-                  </div>
-                </div>
-
-                {/* Collapsible Solo Mod / Test Mode */}
-                <div className="mt-3">
-                  <button
-                    type="button"
-                    onClick={() => setShowSoloAdvanced((v) => !v)}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-purple-300/90 transition hover:text-purple-200"
-                  >
-                    <FlaskConical className="h-3.5 w-3.5" />
-                    {showSoloAdvanced ? "Hide Mod / Test Options" : "Mod / Test Options"}
-                    {soloModMode && (
-                      <span className="rounded-full bg-purple-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-200">
-                        On
-                      </span>
-                    )}
-                  </button>
-
-                  {showSoloAdvanced && (
-                    <div className="mt-2 rounded-xl border border-purple-400/25 bg-twilight-950/65 p-3">
-                      <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-purple-200">
-                        <span>Enable Mod / Test Mode</span>
-                        <input
-                          type="checkbox"
-                          checked={soloModMode}
-                          onChange={(e) => setSoloModMode(e.target.checked)}
-                          className="h-4 w-4 accent-purple-400"
-                        />
-                      </label>
-
-                      {soloModMode && (
-                        <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
-                          <div>
-                            <label
-                              htmlFor="solo-role-select"
-                              className="block text-[10px] font-bold uppercase tracking-wider text-slate-400"
-                            >
-                              Play As Character
-                            </label>
-                            <select
-                              id="solo-role-select"
-                              value={soloForcedRole}
-                              onChange={(e) =>
-                                setSoloForcedRole(e.target.value as RoleId | "")
-                              }
-                              className="mt-1 w-full rounded-lg border border-white/15 bg-twilight-900 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-purple-400"
-                            >
-                              <option value="">Random Role</option>
-                              {ROLE_ORDER.map((roleId) => (
-                                <option key={roleId} value={roleId}>
-                                  {ROLES[roleId].name} (
-                                  {ROLES[roleId].faction === "monsters"
-                                    ? "Monster"
-                                    : ROLES[roleId].faction === "neutral"
-                                      ? "Neutral"
-                                      : "Barrio"}
-                                  )
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] text-purple-200">
-                            <span className="inline-flex items-center gap-1">
-                              <Eye className="h-3 w-3" />
-                              Mod Peek (See All Roles)
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={soloModPeek}
-                              onChange={(e) => setSoloModPeek(e.target.checked)}
-                              className="h-3.5 w-3.5 accent-purple-400"
-                            />
-                          </label>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={busyMode !== null}
-                onClick={handleSoloPlay}
-                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-mystic-500 to-emerald-400 px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-twilight-950 transition hover:brightness-110 disabled:opacity-50"
-              >
-                {busyMode === "solo" ? "Summoning Bots..." : "Play Solo Now"}
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Mode 2: Host Multi-Device Party */}
+          {/* 2 Play Modes: Create Room & Join Room */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* Mode 1: Create Room (Friends + Optional AI Bots) */}
             <div className="flex flex-col justify-between rounded-2xl border border-lantern-400/40 bg-twilight-900/85 p-5 backdrop-blur-md">
               <div>
                 <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-lantern-400/20 text-lantern-300">
                   <QrCode className="h-5 w-5" />
                 </div>
                 <h2 className="mt-3 font-display text-lg font-bold text-white">
-                  Host Multi-Device Room
+                  Create Room
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                  Create a room with a shareable Room Code &amp; QR code. Play with
-                  friends on their phones—and add AI bots to fill extra seats!
+                  Start a room with a shareable Room Code &amp; QR code. Invite friends
+                  on their phones—or add Smart AI bots right in the lobby to play solo
+                  or fill extra seats!
                 </p>
                 <ul className="mt-3 space-y-1 text-[11px] text-slate-400">
-                  <li>&bull; Auto-Moderator (no human GM needed)</li>
-                  <li>&bull; Mix real friends + Smart AI bots</li>
-                  <li>&bull; Custom timers &amp; Barrio Events</li>
+                  <li>&bull; Play with friends, solo vs AI bots, or mix both</li>
+                  <li>&bull; Optional No Chat &amp; No Timer (Host Control)</li>
+                  <li>&bull; Custom role picker &amp; host settings</li>
                 </ul>
               </div>
 
@@ -452,12 +277,12 @@ export default function HomePage() {
                 onClick={handleCreateRoom}
                 className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-lantern-500 via-lantern-400 to-amber-300 px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-twilight-950 transition hover:brightness-110 disabled:opacity-50"
               >
-                {busyMode === "host" ? "Opening Barrio..." : "Create Party Room"}
+                {busyMode === "host" ? "Opening Barrio..." : "Create Room"}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Mode 3: Join Room */}
+            {/* Mode 2: Join Room */}
             <form
               onSubmit={handleJoinRoom}
               className="flex flex-col justify-between rounded-2xl border border-rose-500/35 bg-twilight-900/85 p-5 backdrop-blur-md"
