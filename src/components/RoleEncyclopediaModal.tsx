@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AFTERLIFE_FORMS, ROLE_ORDER, ROLES } from "@/lib/game/roles";
 import type { Faction, RoleId } from "@/lib/game/types";
 import { RoleCard } from "./RoleCard";
-import { BookOpen, Ghost, Moon, Sparkles, Sun, Users, X } from "lucide-react";
+import { BookOpen, Ghost, Moon, Sun, Users, X } from "lucide-react";
 
 interface RoleEncyclopediaModalProps {
   open: boolean;
@@ -112,55 +112,29 @@ export function RoleEncyclopediaModal({
           </div>
 
           {instructionsOnly && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-lantern-400/20 bg-twilight-950/70 p-4">
-                <div className="flex items-center gap-2 text-lantern-300">
-                  <Sparkles className="h-4 w-4" />
-                  <span className="text-xs font-bold uppercase tracking-wider">
-                    3 Center Cards &amp; Barrio Events
-                  </span>
-                </div>
-                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
-                  <li>
-                    &bull; <strong>3 Center Cards:</strong> 3 unused roles stay face-down
-                    until Game Over—only <strong>Marites</strong> can peek at 2 of them
-                    at night!
-                  </li>
-                  <li>
-                    &bull; <strong>Pulang Buwan (Blood Moon):</strong> Disables the
-                    Albularyo&apos;s garlic shield for one night.
-                  </li>
-                  <li>
-                    &bull; <strong>Barrio Brownout &amp; Full Moon:</strong> Random
-                    midnight twists that blur clues or boost protection.
-                  </li>
-                </ul>
+            <div className="rounded-xl border border-cyan-400/20 bg-twilight-950/70 p-4">
+              <div className="flex items-center gap-2 text-cyan-300">
+                <Ghost className="h-4 w-4" />
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Afterlife &amp; Party Options
+                </span>
               </div>
-
-              <div className="rounded-xl border border-cyan-400/20 bg-twilight-950/70 p-4">
-                <div className="flex items-center gap-2 text-cyan-300">
-                  <Ghost className="h-4 w-4" />
-                  <span className="text-xs font-bold uppercase tracking-wider">
-                    Afterlife &amp; Party Options
-                  </span>
-                </div>
-                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
-                  <li>
-                    &bull; <strong>Afterlife Spirits:</strong> Eliminated players can
-                    return once as a <strong>Guardian Angel</strong> (1-use shield) or{" "}
-                    <strong>White Lady</strong> (1-use block).
-                  </li>
-                  <li>
-                    &bull; <strong>Party Modes:</strong> Hosts can turn on{" "}
-                    <strong>No Chat Mode</strong> and <strong>No Timer (Host Control)</strong>{" "}
-                    for live group play!
-                  </li>
-                  <li>
-                    &bull; <strong>Tip:</strong> Tap any character card on the homepage
-                    to inspect its exact ability.
-                  </li>
-                </ul>
-              </div>
+              <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
+                <li>
+                  &bull; <strong>Afterlife Spirits:</strong> Eliminated players can
+                  return once as a <strong>Guardian Angel</strong> (1-use shield) or{" "}
+                  <strong>White Lady</strong> (1-use block).
+                </li>
+                <li>
+                  &bull; <strong>Party Modes:</strong> Hosts can turn on{" "}
+                  <strong>No Chat Mode</strong> and <strong>No Timer (Host Control)</strong>{" "}
+                  for live group play!
+                </li>
+                <li>
+                  &bull; <strong>Tip:</strong> Tap any character card on the homepage
+                  to inspect its exact ability.
+                </li>
+              </ul>
             </div>
           )}
 
