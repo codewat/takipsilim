@@ -31,6 +31,7 @@ import {
   RotateCcw,
   ScrollText,
   Send,
+  Shield,
   SkipForward,
   Skull,
   Sparkles,
@@ -521,6 +522,116 @@ export function GameBoard({
               </div>
             </div>
 
+            {/* Barrio Chronicle — Full Match Story Recap */}
+            {state.matchHistory.length > 0 && (
+              <div className="rounded-2xl border border-lantern-400/30 bg-twilight-900/85 p-5 shadow-xl">
+                <div className="mb-4 flex items-center gap-2 text-lantern-300">
+                  <ScrollText className="h-5 w-5" />
+                  <div>
+                    <h3 className="font-display text-lg font-bold">
+                      Barrio Chronicle — What Happened
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      The full behind-the-scenes story of tonight&apos;s match
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {state.matchHistory.map((entry) => {
+                    const meta = (() => {
+                      switch (entry.kind) {
+                        case "kill":
+                          return {
+                            icon: Skull,
+                            tone: "border-rose-500/35 bg-rose-950/35 text-rose-100",
+                            iconColor: "text-rose-400",
+                          };
+                        case "save":
+                          return {
+                            icon: Shield,
+                            tone: "border-emerald-400/35 bg-emerald-950/35 text-emerald-100",
+                            iconColor: "text-emerald-300",
+                          };
+                        case "convert":
+                          return {
+                            icon: Flame,
+                            tone: "border-purple-400/35 bg-purple-950/35 text-purple-100",
+                            iconColor: "text-purple-300",
+                          };
+                        case "purify":
+                          return {
+                            icon: Sparkles,
+                            tone: "border-mystic-400/40 bg-mystic-500/15 text-emerald-100",
+                            iconColor: "text-mystic-400",
+                          };
+                        case "haunt":
+                          return {
+                            icon: Ghost,
+                            tone: "border-cyan-400/35 bg-cyan-950/35 text-cyan-100",
+                            iconColor: "text-cyan-300",
+                          };
+                        case "hangover":
+                          return {
+                            icon: Sparkles,
+                            tone: "border-amber-400/35 bg-amber-950/35 text-amber-100",
+                            iconColor: "text-amber-300",
+                          };
+                        case "tanod":
+                          return {
+                            icon: Zap,
+                            tone: "border-amber-400/45 bg-amber-500/15 text-amber-100",
+                            iconColor: "text-amber-300",
+                          };
+                        case "banish":
+                          return {
+                            icon: Gavel,
+                            tone: "border-rose-400/35 bg-rose-500/15 text-rose-100",
+                            iconColor: "text-rose-300",
+                          };
+                        case "victory":
+                          return {
+                            icon: Trophy,
+                            tone: "border-lantern-400/50 bg-lantern-400/15 text-lantern-100 font-semibold",
+                            iconColor: "text-lantern-300",
+                          };
+                        default:
+                          return {
+                            icon: entry.phase === "night" ? Moon : Sun,
+                            tone: "border-white/10 bg-twilight-950/60 text-slate-300",
+                            iconColor: "text-slate-400",
+                          };
+                      }
+                    })();
+                    const EntryIcon = meta.icon;
+                    const badgeLabel =
+                      entry.phase === "ending"
+                        ? "Outcome"
+                        : entry.phase === "night"
+                          ? `Night ${entry.day}`
+                          : `Day ${entry.day}`;
+
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`flex items-start gap-3 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${meta.tone}`}
+                      >
+                        <EntryIcon
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${meta.iconColor}`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span className="mr-2 inline-block rounded-md border border-white/15 bg-black/25 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-200">
+                            {badgeLabel}
+                          </span>
+                          <span>{entry.text}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Full Cast Reveal */}
             <div className="rounded-2xl border border-white/10 bg-twilight-900/80 p-5">
               <h3 className="mb-4 font-display text-lg font-bold text-lantern-300">
@@ -554,6 +665,12 @@ export function GameBoard({
                           {won ? "WINNER" : p.alive ? "Alive" : "Fallen"}
                         </span>
                       </div>
+                      {!p.alive && p.eliminatedBy && (
+                        <p className="px-1 text-[10px] text-rose-300/90">
+                          {p.eliminatedOnDay ? `Round ${p.eliminatedOnDay} • ` : ""}
+                          {p.eliminatedBy}
+                        </p>
+                      )}
                       {p.afterlifeForm && (
                         <p
                           className={`px-1 text-[10px] font-semibold ${

@@ -134,6 +134,25 @@ export interface WinnerInfo {
   winnerIds: string[];
 }
 
+export interface MatchHistoryEntry {
+  id: string;
+  day: number;
+  phase: "night" | "day" | "ending";
+  kind:
+    | "kill"
+    | "save"
+    | "convert"
+    | "purify"
+    | "haunt"
+    | "hangover"
+    | "banish"
+    | "tie"
+    | "tanod"
+    | "peaceful"
+    | "victory";
+  text: string;
+}
+
 // Sanitized view sent to a specific player over Socket.IO
 export interface ClientPlayerView {
   id: string;
@@ -187,5 +206,6 @@ export interface ClientGameState {
   pendingTanodId: string | null;
   publicMessages: ChatMessage[];
   privateNotes: PrivateNote[];
+  matchHistory: MatchHistoryEntry[]; // Revealed ONLY at game_over so everyone sees the full story!
   winner: WinnerInfo | null;
 }

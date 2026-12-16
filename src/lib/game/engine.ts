@@ -30,6 +30,7 @@ import type {
   ClientGameState,
   ClientPlayerView,
   GamePhase,
+  MatchHistoryEntry,
   NightActionPayload,
   NightReport,
   Player,
@@ -74,6 +75,7 @@ interface InternalRoom {
   afterTanodPhase: "day_discussion" | "night" | null;
   publicMessages: ChatMessage[];
   privateNotes: Map<string, PrivateNote[]>;
+  matchHistory: MatchHistoryEntry[];
   winner: WinnerInfo | null;
   phaseTimer: ReturnType<typeof setTimeout> | null;
   botTimers: ReturnType<typeof setTimeout>[];
@@ -181,6 +183,13 @@ export class GameManager {
     const list = room.privateNotes.get(playerId) ?? [];
     list.push({ id: uid(), ...note });
     room.privateNotes.set(playerId, list);
+  }
+
+  private recordHistory(
+    room: InternalRoom,
+    entry: Omit<MatchHistoryEntry, "id">
+  ): void {
+    room.matchHistory.push({ id: uid(), ...entry });
   }
 
   public getRoomPlayerSockets(roomCode: string): Array<{ playerId: string; socketId: string }> {
@@ -320,6 +329,7 @@ export class GameManager {
       pendingTanodId: room.pendingTanodId,
       publicMessages: room.publicMessages,
       privateNotes: room.privateNotes.get(self.id) ?? [],
+      matchHistory: room.phase === "game_over" ? room.matchHistory : [],
       winner: room.winner,
     };
   }
@@ -381,6 +391,7 @@ export class GameManager {
       afterTanodPhase: null,
       publicMessages: [],
       privateNotes: new Map(),
+      matchHistory: [],
       winner: null,
       phaseTimer: null,
       botTimers: [],
@@ -762,6 +773,7 @@ export class GameManager {
     room.dayVotes = {};
     room.readyToSkipIds.clear();
     room.privateNotes.clear();
+    room.matchHistory = [];
     for (const p of room.players) {
       p.alive = true;
       p.role = null;
@@ -838,6 +850,7 @@ export class GameManager {
     room.readyToSkipIds.clear();
     room.publicMessages = [];
     room.privateNotes.clear();
+    room.matchHistory = [];
     room.botMemories.clear();
 
     let remCursor = 0;
@@ -1298,6 +1311,12 @@ export class GameManager {
           message: `You terrified ${target.name} and jammed their night power!`,
           tone: "danger",
         });
+        this.recordHistory(room, {
+          day: room.dayNumber,
+          phase: "night",
+          kind: "haunt",
+          text: `White Lady (${lady.name}) haunted ${target.name}${target.role ? ` (${ROLES[target.role].name})` : ""} and blocked their night power.`,
+        });
       }
     }
 
@@ -1323,6 +1342,14 @@ export class GameManager {
     const isHangoverNight = room.monstersHungoverNight === room.dayNumber;
     const aliveMonsters = room.players.filter((p) => p.alive && isMonsterRole(p.role));
     const killTally = new Map<string, number>();
+    if (isHangoverNight && aliveMonsters.length > 0) {
+      this.recordHistory(room, {
+        day: room.dayNumber,
+        phase: "night",
+        kind: "hangover",
+        text: "Kampon ng Dilim suffered a Lambanog Hangover from the Lasinggero and could not kill anyone!",
+      });
+    }
     if (!isHangoverNight) {
       for (const m of aliveMonsters) {
         if (blockedPlayerIds.has(m.id)) continue;
@@ -1369,6 +1396,12 @@ export class GameManager {
               message: `Your Ilocos garlic and sacred lana oil repelled a monster attack on ${victim.name} last night!`,
               tone: "success",
             });
+            this.recordHistory(room, {
+              day: room.dayNumber,
+              phase: "night",
+              kind: "save",
+              text: `Albularyo (${albularyoActor.name}) shielded ${victim.name}${victim.role ? ` (${ROLES[victim.role].name})` : ""} with garlic and blocked Kampon ng Dilim's attack!`,
+            });
             if (albularyoActor.isBot) {
               const mem = room.botMemories.get(albularyoActor.id);
               if (mem) {
@@ -1391,6 +1424,12 @@ export class GameManager {
                 "Golden wings flashed outside your nipa hut! A Guardian Angel shielded you from a monster attack last night!",
               tone: "success",
             });
+            this.recordHistory(room, {
+              day: room.dayNumber,
+              phase: "night",
+              kind: "save",
+              text: `Guardian Angel (${angelSaver.name}) cast Divine Shield to save ${victim.name}${victim.role ? ` (${ROLES[victim.role].name})` : ""} from Kampon ng Dilim!`,
+            });
           }
         } else {
           victim.alive = false;
@@ -1402,6 +1441,17 @@ export class GameManager {
             playerName: victim.name,
             role: room.settings.revealRoleOnDeath ? victim.role : null,
             cause: "Attacked by Kampon ng Dilim",
+          });
+
+          const victimRoleName = victim.role ? ROLES[victim.role].name : "Villager";
+          this.recordHistory(room, {
+            day: room.dayNumber,
+            phase: "night",
+            kind: "kill",
+            text:
+              victim.role === "lasinggero"
+                ? `Kampon ng Dilim attacked and killed ${victim.name} (${victimRoleName})—triggering a Lambanog Hangover for Night ${room.dayNumber + 1}!`
+                : `Kampon ng Dilim attacked and killed ${victim.name} (${victimRoleName}).`,
           });
 
           // Lasinggero passive: killing them gives Kampon ng Dilim a Lambanog Hangover on the next Night!
@@ -1447,6 +1497,12 @@ export class GameManager {
               title: "Kulam Wasted — Already Kampon ng Dilim!",
               message: `${target.name} is already a Kampon ng Dilim monster! Your curse had no effect (${witch.kulamUsesLeft} conversion${witch.kulamUsesLeft === 1 ? "" : "s"} left).`,
               tone: "warning",
+            });
+            this.recordHistory(room, {
+              day: room.dayNumber,
+              phase: "night",
+              kind: "convert",
+              text: `Mangkukulam (${witch.name}) tried to curse ${target.name}, but they were already Kampon ng Dilim—1 Kulam wasted!`,
             });
           } else {
             // Pick a monster form not yet in play if possible (Manananggal / Tiktik / Sigbin / Tikbalang)
@@ -1502,6 +1558,12 @@ export class GameManager {
                 tone: "danger",
               });
             }
+            this.recordHistory(room, {
+              day: room.dayNumber,
+              phase: "night",
+              kind: "convert",
+              text: `Mangkukulam (${witch.name}) cursed ${target.name} and converted them into a ${newMonsterName}!`,
+            });
           }
         }
       }
@@ -1554,6 +1616,12 @@ export class GameManager {
                 });
               }
             }
+            this.recordHistory(room, {
+              day: room.dayNumber,
+              phase: "night",
+              kind: "purify",
+              text: `Babaylan (${babaylan.name}) purified ${target.name} (${oldRoleName}) back into a human Lasinggero!`,
+            });
             if (babaylan.isBot) {
               const mem = room.botMemories.get(babaylan.id);
               if (mem) {
@@ -1622,6 +1690,19 @@ export class GameManager {
           }
         }
       }
+    }
+
+    // If nothing happened on this night, add a short calm note so the timeline has no empty gap
+    const nightHasRecord = room.matchHistory.some(
+      (e) => e.day === room.dayNumber && e.phase === "night"
+    );
+    if (!nightHasRecord) {
+      this.recordHistory(room, {
+        day: room.dayNumber,
+        phase: "night",
+        kind: "peaceful",
+        text: "A quiet night passed in Barangay Takipsilim—nobody was killed or converted.",
+      });
     }
 
     // Check if Barangay Tanod died tonight
@@ -1777,6 +1858,12 @@ export class GameManager {
           room,
           `CRACK! ${tanod?.name ?? "The Tanod"}'s buntot pagi caught ${target.name} on the way out!${roleSuffix}`
         );
+        this.recordHistory(room, {
+          day: room.dayNumber,
+          phase: nextPhase === "night" ? "day" : "night",
+          kind: "tanod",
+          text: `Barangay Tanod (${tanod?.name ?? "Tanod"}) struck back with their buntot pagi and eliminated ${target.name}${target.role ? ` (${ROLES[target.role].name})` : ""}!`,
+        });
       }
     } else {
       this.addSystemMessage(
@@ -2090,6 +2177,15 @@ export class GameManager {
     // Tie or Skip wins or nobody voted
     if (leaders.length !== 1 || leaders[0] === "SKIP") {
       this.addSystemMessage(room, getTieVoteLine());
+      this.recordHistory(room, {
+        day: room.dayNumber,
+        phase: "day",
+        kind: "tie",
+        text:
+          leaders[0] === "SKIP"
+            ? "The Barrio voted to skip banishment—everyone survived the Day Trial."
+            : "The Barrio vote ended in a tie—nobody was banished.",
+      });
       this.broadcast(room);
       room.phaseTimer = setTimeout(() => this.startNight(room), 3000);
       return;
@@ -2111,6 +2207,12 @@ export class GameManager {
         ? ` They were the ${ROLES[banished.role].name}!`
         : "";
     this.addSystemMessage(room, `${getBanishLine(banished.name)}${roleReveal}`);
+    this.recordHistory(room, {
+      day: room.dayNumber,
+      phase: "day",
+      kind: "banish",
+      text: `The Barrio voted to banish ${banished.name}${banished.role ? ` (${ROLES[banished.role].name})` : ""} during the Day Trial.`,
+    });
 
     // Barangay Tanod Last Stand!
     if (banished.role === "tanod") {
@@ -2146,13 +2248,21 @@ export class GameManager {
       const winnerIds = room.players
         .filter((p) => !isMonsterRole(p.role) && p.role !== "mangkukulam")
         .map((p) => p.id);
+      const survivingBarrio = aliveBarrio.map((p) => p.name).join(", ");
+      const reasonText =
+        room.settings.gameMode === "kulam_outbreak"
+          ? `Taumbayan won on Day ${Math.max(1, room.dayNumber)}! Every Kampon ng Dilim monster was stopped and the Mangkukulam could no longer spread the Kulam. Survivors: ${survivingBarrio || "None"}.`
+          : `Taumbayan won on Day ${Math.max(1, room.dayNumber)} after eliminating or purifying every Kampon ng Dilim monster! Survivors: ${survivingBarrio || "None"}.`;
+      this.recordHistory(room, {
+        day: Math.max(1, room.dayNumber),
+        phase: "ending",
+        kind: "victory",
+        text: reasonText,
+      });
       room.winner = {
         faction: "barrio",
         title: "Taumbayan (The Barrio) Wins!",
-        subtitle:
-          room.settings.gameMode === "kulam_outbreak"
-            ? "The Kulam outbreak has been stopped! Break out the hot pandesal—Barangay Takipsilim is safe!"
-            : "The sun rises safely over Barangay Takipsilim! Break out the hot pandesal—every Kampon ng Dilim has been banished or purified!",
+        subtitle: reasonText,
         winnerIds,
       };
       room.phase = "game_over";
@@ -2170,11 +2280,20 @@ export class GameManager {
       const winnerIds = room.players
         .filter((p) => isMonsterRole(p.role) || p.role === "mangkukulam")
         .map((p) => p.id);
+      const monsterSurvivors = aliveMonsters
+        .map((m) => `${m.name} (${ROLES[m.role!].name})`)
+        .join(", ");
+      const reasonText = `Kampon ng Dilim won on Day ${Math.max(1, room.dayNumber)}! With ${aliveMonsters.length} monster${aliveMonsters.length === 1 ? "" : "s"} remaining (${monsterSurvivors}) against ${aliveBarrio.length} villager${aliveBarrio.length === 1 ? "" : "s"}, the barrio was overwhelmed!`;
+      this.recordHistory(room, {
+        day: Math.max(1, room.dayNumber),
+        phase: "ending",
+        kind: "victory",
+        text: reasonText,
+      });
       room.winner = {
         faction: "monsters",
         title: "Kampon ng Dilim Wins!",
-        subtitle:
-          "Darkness swallows Barangay Takipsilim! The monsters and Mangkukulam now run the barrio after midnight.",
+        subtitle: reasonText,
         winnerIds,
       };
       room.phase = "game_over";
